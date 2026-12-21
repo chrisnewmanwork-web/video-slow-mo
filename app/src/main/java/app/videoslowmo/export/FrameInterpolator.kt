@@ -6,20 +6,26 @@ import android.opengl.Matrix
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * GPU frame interpolation.
  *
- * Two consecutive decoded source frames are kept as plain RGBA textures (prev / next). For any
- * output frame that falls between them, [render] draws either
+ * Two consecutive decoded source frames are kept as plain RGBA textures (prev / next) with mip maps.
+ * For any output frame that falls between them, [render] draws either
  *
  *  - a crossfade (BLEND), or
- *  - motion-compensated interpolation (SMART): a coarse-to-fine block-matching pass estimates a
- *    motion field between prev and next (computed once per frame pair and re-used for every
- *    in-between frame), then each output pixel samples prev and next along that motion, falling
- *    back to the nearest source frame where the two warped samples disagree (occlusions, motion
- *    beyond the search range) so it degrades to judder rather than ghosting.
+ *  - motion-compensated interpolation (SMART).
+ *
+ * SMART estimates a dense motion field between prev and next with a coarse-to-fine pyramid of
+ * symmetric block matching: four levels, each half the resolution of the next, the coarsest searching
+ * about +/-10% of the frame so the fast camera pans typical of following a horse are handled, and each
+ * finer level refining the one above. The motion field is computed once per frame pair and re-used for
+ * every in-between frame. Each output pixel then samples prev and next along that motion. Where the two
+ * warped samples still disagree (occlusions, parallax, repeating textures such as fence slats) the
+ * result fades back to a plain crossfade, so the worst case is the BLEND look rather than tearing.
  *
  * All GL calls must run on the thread that owns the EGL context.
  */
@@ -30,10 +36,18 @@ internal class FrameInterpolator(private val width: Int, private val height: Int
 
     private val tex = IntArray(2)
     private val fbo = IntArray(2)
-    private val flowTex = IntArray(2)
-    private val flowFbo = IntArray(2)
-    private val lowW = max(16, width / 8)
-    private val lowH = max(16, height / 8)
+
+    /** Pyramid: level 0 is the coarsest. Level n works on mip level [levelLod]`[n]` of the frames. */
+    private val topLod = ln(max(width, height) / 60.0).div(ln(2.0)).roundToInt().coerceIn(3, 7)
+    private val levelLod = IntArray(LEVELS) { topLod - it }
+    private val levelRadius = intArrayOf(6, 3, 3, 2)
+    private val flowW = IntArray(LEVELS) { max(1, width shr levelLod[it]) }
+    private val flowH = IntArray(LEVELS) { max(1, height shr levelLod[it]) }
+    private val flowTex = IntArray(LEVELS)
+    private val flowFbo = IntArray(LEVELS)
+
+    /** Flow is stored as 16-bit fixed point across two 8-bit channels over +/- this many pixels. */
+    private val maxFlow = 10f * (1 shl topLod)
 
     private val copyProgram: Program
     private val flowProgram: Program
@@ -42,10 +56,6 @@ internal class FrameInterpolator(private val width: Int, private val height: Int
     private var prevIdx = 0
     private var nextIdx = 0
     private var flowValid = false
-
-    /** Resolution-relative scale so search ranges are the same fraction of the frame at any size. */
-    private val scale = max(width, height) / 1920f
-    private val maxFlow = 64f * scale
 
     private val quad: FloatBuffer =
         ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
@@ -64,8 +74,10 @@ internal class FrameInterpolator(private val width: Int, private val height: Int
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
 
-        for (i in 0..1) createTarget(width, height, tex, fbo, i)
-        for (i in 0..1) createTarget(lowW, lowH, flowTex, flowFbo, i)
+        // Frame textures are mip-mapped: the matching levels sample blurred copies of the frames.
+        for (i in 0..1) createTarget(width, height, GLES20.GL_LINEAR_MIPMAP_LINEAR, tex, fbo, i)
+        // Flow textures are read with texelFetch + manual interpolation (the values are packed), so NEAREST.
+        for (i in 0 until LEVELS) createTarget(flowW[i], flowH[i], GLES20.GL_NEAREST, flowTex, flowFbo, i)
 
         copyProgram = Program(VERTEX, COPY_FRAGMENT)
         flowProgram = Program(VERTEX, FLOW_FRAGMENT)
@@ -89,6 +101,10 @@ internal class FrameInterpolator(private val width: Int, private val height: Int
         GLES20.glUniform1i(copyProgram.loc("uTex"), 0)
         GLES20.glUniformMatrix4fv(copyProgram.loc("uTexMatrix"), 1, false, texMatrix, 0)
         drawQuad()
+
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[nextIdx])
+        GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+
         if (first) prevIdx = nextIdx
         flowValid = false
     }
@@ -101,18 +117,20 @@ internal class FrameInterpolator(private val width: Int, private val height: Int
         val useFlow = smart && prevIdx != nextIdx && alpha > 0.001f && alpha < 0.999f
         if (useFlow) ensureFlow()
 
+        val last = LEVELS - 1
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glViewport(0, 0, width, height)
         interpProgram.use()
         bind2D(0, tex[prevIdx])
         bind2D(1, tex[nextIdx])
-        bind2D(2, flowTex[1])
+        bind2D(2, flowTex[last])
         GLES20.glUniform1i(interpProgram.loc("uPrev"), 0)
         GLES20.glUniform1i(interpProgram.loc("uNext"), 1)
         GLES20.glUniform1i(interpProgram.loc("uFlow"), 2)
         GLES20.glUniform1f(interpProgram.loc("uAlpha"), alpha)
         GLES20.glUniform1i(interpProgram.loc("uMode"), if (useFlow) 1 else 0)
         GLES20.glUniform2f(interpProgram.loc("uTexel"), 1f / width, 1f / height)
+        GLES20.glUniform2f(interpProgram.loc("uFlowSize"), flowW[last].toFloat(), flowH[last].toFloat())
         GLES20.glUniform1f(interpProgram.loc("uMaxFlow"), maxFlow)
         GLES20.glUniformMatrix4fv(interpProgram.loc("uTexMatrix"), 1, false, identity, 0)
         drawQuad()
@@ -121,9 +139,9 @@ internal class FrameInterpolator(private val width: Int, private val height: Int
     fun release() {
         GLES20.glDeleteTextures(1, intArrayOf(extTexId), 0)
         GLES20.glDeleteTextures(2, tex, 0)
-        GLES20.glDeleteTextures(2, flowTex, 0)
+        GLES20.glDeleteTextures(LEVELS, flowTex, 0)
         GLES20.glDeleteFramebuffers(2, fbo, 0)
-        GLES20.glDeleteFramebuffers(2, flowFbo, 0)
+        GLES20.glDeleteFramebuffers(LEVELS, flowFbo, 0)
         copyProgram.release()
         flowProgram.release()
         interpProgram.release()
@@ -133,31 +151,33 @@ internal class FrameInterpolator(private val width: Int, private val height: Int
 
     private fun ensureFlow() {
         if (flowValid) return
-        // Coarse pass: +/-48 px (at 1080p) in 8 px steps.
-        runFlowPass(dst = 0, radius = 6, stepPx = 8f * scale, useBase = false, baseTex = flowTex[1])
-        // Refinement pass around the coarse result: +/-6 px in 2 px steps.
-        runFlowPass(dst = 1, radius = 3, stepPx = 2f * scale, useBase = true, baseTex = flowTex[0])
+        for (level in 0 until LEVELS) runFlowPass(level)
         // Bound GPU work per frame pair so a slow device never trips the driver watchdog.
         GLES20.glFinish()
         flowValid = true
     }
 
-    private fun runFlowPass(dst: Int, radius: Int, stepPx: Float, useBase: Boolean, baseTex: Int) {
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, flowFbo[dst])
-        GLES20.glViewport(0, 0, lowW, lowH)
+    private fun runFlowPass(level: Int) {
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, flowFbo[level])
+        GLES20.glViewport(0, 0, flowW[level], flowH[level])
         flowProgram.use()
         bind2D(0, tex[prevIdx])
         bind2D(1, tex[nextIdx])
-        bind2D(2, baseTex)
+        // The first level has no coarser level to refine; bind any other flow texture so the sampler is valid.
+        val baseLevel = if (level == 0) 1 else level - 1
+        bind2D(2, flowTex[baseLevel])
         GLES20.glUniform1i(flowProgram.loc("uPrev"), 0)
         GLES20.glUniform1i(flowProgram.loc("uNext"), 1)
         GLES20.glUniform1i(flowProgram.loc("uBase"), 2)
         GLES20.glUniform2f(flowProgram.loc("uTexel"), 1f / width, 1f / height)
-        GLES20.glUniform1f(flowProgram.loc("uScale"), scale)
+        GLES20.glUniform2f(
+            flowProgram.loc("uBaseSize"), flowW[baseLevel].toFloat(), flowH[baseLevel].toFloat(),
+        )
+        GLES20.glUniform1i(flowProgram.loc("uUseBase"), if (level == 0) 0 else 1)
+        GLES20.glUniform1f(flowProgram.loc("uLod"), levelLod[level].toFloat())
+        GLES20.glUniform1f(flowProgram.loc("uStepPx"), (1 shl levelLod[level]).toFloat())
+        GLES20.glUniform1i(flowProgram.loc("uRadius"), levelRadius[level])
         GLES20.glUniform1f(flowProgram.loc("uMaxFlow"), maxFlow)
-        GLES20.glUniform1i(flowProgram.loc("uRadius"), radius)
-        GLES20.glUniform1f(flowProgram.loc("uStep"), stepPx)
-        GLES20.glUniform1i(flowProgram.loc("uUseBase"), if (useBase) 1 else 0)
         GLES20.glUniformMatrix4fv(flowProgram.loc("uTexMatrix"), 1, false, identity, 0)
         drawQuad()
     }
@@ -179,7 +199,7 @@ internal class FrameInterpolator(private val width: Int, private val height: Int
         GLES20.glDisableVertexAttribArray(1)
     }
 
-    private fun createTarget(w: Int, h: Int, texOut: IntArray, fboOut: IntArray, i: Int) {
+    private fun createTarget(w: Int, h: Int, minFilter: Int, texOut: IntArray, fboOut: IntArray, i: Int) {
         val t = IntArray(1)
         GLES20.glGenTextures(1, t, 0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t[0])
@@ -187,8 +207,9 @@ internal class FrameInterpolator(private val width: Int, private val height: Int
             GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0,
             GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null,
         )
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        val magFilter = if (minFilter == GLES20.GL_NEAREST) GLES20.GL_NEAREST else GLES20.GL_LINEAR
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, minFilter)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, magFilter)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
 
@@ -241,6 +262,8 @@ internal class FrameInterpolator(private val width: Int, private val height: Int
     }
 
     private companion object {
+        const val LEVELS = 4
+
         const val VERTEX = """#version 300 es
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTex;
@@ -265,10 +288,11 @@ void main() {
 """
 
         /**
-         * Symmetric block matching. For every texel of the low-resolution flow target, finds the
-         * displacement d for which prev(c - d/2) best matches next(c + d/2), using a 4x4 tap
-         * luminance patch. Flow is stored in RG as d / maxFlow * 0.5 + 0.5 (pixel units).
-         * The second pass refines around the coarse result read from uBase.
+         * One level of the coarse-to-fine motion search. Each output texel is a block at mip level uLod
+         * (so one texel = uStepPx full-resolution pixels). For every candidate displacement d, around the
+         * (upsampled) estimate from the coarser level, the shader compares prev(c - d/2) with next(c + d/2)
+         * over a 5x5 texel patch of luminance, and keeps the best. The result is packed as 16-bit fixed
+         * point (high byte, low byte) for x in RG and y in BA, in full-resolution pixels over +/-uMaxFlow.
          */
         const val FLOW_FRAGMENT = """#version 300 es
 precision highp float;
@@ -277,11 +301,12 @@ uniform sampler2D uPrev;
 uniform sampler2D uNext;
 uniform sampler2D uBase;
 uniform vec2 uTexel;
-uniform float uScale;
-uniform float uMaxFlow;
-uniform int uRadius;
-uniform float uStep;
+uniform vec2 uBaseSize;
 uniform int uUseBase;
+uniform float uLod;
+uniform float uStepPx;
+uniform int uRadius;
+uniform float uMaxFlow;
 in vec2 vTex;
 out vec4 outColor;
 
@@ -289,40 +314,60 @@ float luma(vec3 c) {
     return dot(c, vec3(0.299, 0.587, 0.114));
 }
 
+vec2 decodeFlow(vec4 c) {
+    vec4 b = floor(c * 255.0 + 0.5);
+    vec2 q = vec2(b.r * 256.0 + b.g, b.b * 256.0 + b.a);
+    return (q / 65535.0 - 0.5) * 2.0 * uMaxFlow;
+}
+
+vec2 sampleBase(vec2 uv) {
+    vec2 p = uv * uBaseSize - 0.5;
+    vec2 i0 = floor(p);
+    vec2 f = p - i0;
+    ivec2 hi = ivec2(uBaseSize) - 1;
+    ivec2 a = clamp(ivec2(i0), ivec2(0), hi);
+    ivec2 b = clamp(ivec2(i0) + 1, ivec2(0), hi);
+    vec2 v00 = decodeFlow(texelFetch(uBase, ivec2(a.x, a.y), 0));
+    vec2 v10 = decodeFlow(texelFetch(uBase, ivec2(b.x, a.y), 0));
+    vec2 v01 = decodeFlow(texelFetch(uBase, ivec2(a.x, b.y), 0));
+    vec2 v11 = decodeFlow(texelFetch(uBase, ivec2(b.x, b.y), 0));
+    return mix(mix(v00, v10, f.x), mix(v01, v11, f.x), f.y);
+}
+
 void main() {
     vec2 base = vec2(0.0);
     if (uUseBase == 1) {
-        base = (texture(uBase, vTex).rg - 0.5) * 2.0 * uMaxFlow;
+        base = sampleBase(vTex);
     }
-    float spacing = 2.0 * uScale;
     float best = 1e9;
     vec2 bestD = base;
     for (int j = -uRadius; j <= uRadius; j++) {
         for (int i = -uRadius; i <= uRadius; i++) {
-            vec2 d = base + vec2(float(i), float(j)) * uStep;
+            vec2 d = base + vec2(float(i), float(j)) * uStepPx;
             float cost = 0.0;
-            for (int ty = 0; ty < 4; ty++) {
-                for (int tx = 0; tx < 4; tx++) {
-                    vec2 off = (vec2(float(tx), float(ty)) - 1.5) * spacing;
+            for (int ty = 0; ty < 5; ty++) {
+                for (int tx = 0; tx < 5; tx++) {
+                    vec2 off = (vec2(float(tx), float(ty)) - 2.0) * uStepPx;
                     vec2 pa = vTex + (off - 0.5 * d) * uTexel;
                     vec2 pb = vTex + (off + 0.5 * d) * uTexel;
-                    cost += abs(luma(texture(uPrev, pa).rgb) - luma(texture(uNext, pb).rgb));
+                    cost += abs(luma(textureLod(uPrev, pa, uLod).rgb) - luma(textureLod(uNext, pb, uLod).rgb));
                 }
             }
-            // Mild preference for small motion so flat regions do not pick random vectors.
-            cost += 0.003 * length(d) / uScale;
+            // Mean patch error plus a mild preference for staying close to the coarser estimate.
+            cost = cost / 25.0 + 0.002 * length(vec2(float(i), float(j)));
             if (cost < best) {
                 best = cost;
                 bestD = d;
             }
         }
     }
-    bestD = clamp(bestD, vec2(-uMaxFlow), vec2(uMaxFlow));
-    outColor = vec4(bestD / uMaxFlow * 0.5 + 0.5, 0.0, 1.0);
+    vec2 v = clamp(bestD / uMaxFlow * 0.5 + 0.5, 0.0, 1.0);
+    vec2 q = floor(v * 65535.0 + 0.5);
+    outColor = vec4(floor(q.x / 256.0), mod(q.x, 256.0), floor(q.y / 256.0), mod(q.y, 256.0)) / 255.0;
 }
 """
 
-        /** Mode 0: crossfade. Mode 1: motion-compensated with fallback to the nearest frame. */
+        /** Mode 0: crossfade. Mode 1: motion-compensated, fading back to a crossfade where unreliable. */
         const val INTERP_FRAGMENT = """#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -332,6 +377,7 @@ uniform sampler2D uFlow;
 uniform float uAlpha;
 uniform int uMode;
 uniform vec2 uTexel;
+uniform vec2 uFlowSize;
 uniform float uMaxFlow;
 in vec2 vTex;
 out vec4 outColor;
@@ -340,21 +386,42 @@ float luma(vec3 c) {
     return dot(c, vec3(0.299, 0.587, 0.114));
 }
 
+vec2 decodeFlow(vec4 c) {
+    vec4 b = floor(c * 255.0 + 0.5);
+    vec2 q = vec2(b.r * 256.0 + b.g, b.b * 256.0 + b.a);
+    return (q / 65535.0 - 0.5) * 2.0 * uMaxFlow;
+}
+
+vec2 sampleFlow(vec2 uv) {
+    vec2 p = uv * uFlowSize - 0.5;
+    vec2 i0 = floor(p);
+    vec2 f = p - i0;
+    ivec2 hi = ivec2(uFlowSize) - 1;
+    ivec2 a = clamp(ivec2(i0), ivec2(0), hi);
+    ivec2 b = clamp(ivec2(i0) + 1, ivec2(0), hi);
+    vec2 v00 = decodeFlow(texelFetch(uFlow, ivec2(a.x, a.y), 0));
+    vec2 v10 = decodeFlow(texelFetch(uFlow, ivec2(b.x, a.y), 0));
+    vec2 v01 = decodeFlow(texelFetch(uFlow, ivec2(a.x, b.y), 0));
+    vec2 v11 = decodeFlow(texelFetch(uFlow, ivec2(b.x, b.y), 0));
+    return mix(mix(v00, v10, f.x), mix(v01, v11, f.x), f.y);
+}
+
 void main() {
-    vec4 a = texture(uPrev, vTex);
-    vec4 b = texture(uNext, vTex);
+    vec4 a = textureLod(uPrev, vTex, 0.0);
+    vec4 b = textureLod(uNext, vTex, 0.0);
+    vec4 blend = mix(a, b, uAlpha);
     if (uMode == 0) {
-        outColor = vec4(mix(a, b, uAlpha).rgb, 1.0);
+        outColor = vec4(blend.rgb, 1.0);
         return;
     }
-    vec2 f = (texture(uFlow, vTex).rg - 0.5) * 2.0 * uMaxFlow * uTexel;
-    vec4 wa = texture(uPrev, vTex - uAlpha * f);
-    vec4 wb = texture(uNext, vTex + (1.0 - uAlpha) * f);
-    vec4 warped = mix(wa, wb, uAlpha);
-    vec4 nearest = uAlpha < 0.5 ? a : b;
-    float disagree = abs(luma(wa.rgb) - luma(wb.rgb));
-    float w = smoothstep(0.10, 0.30, disagree);
-    outColor = vec4(mix(warped, nearest, w).rgb, 1.0);
+    vec2 f = sampleFlow(vTex) * uTexel;
+    vec2 pa = vTex - uAlpha * f;
+    vec2 pb = vTex + (1.0 - uAlpha) * f;
+    vec4 warped = mix(textureLod(uPrev, pa, 0.0), textureLod(uNext, pb, 0.0), uAlpha);
+    // Reliability is judged on blurred copies so single-pixel noise on fine texture doesn't flicker.
+    float disagree = abs(luma(textureLod(uPrev, pa, 2.0).rgb) - luma(textureLod(uNext, pb, 2.0).rgb));
+    float w = smoothstep(0.04, 0.12, disagree);
+    outColor = vec4(mix(warped, blend, w).rgb, 1.0);
 }
 """
     }

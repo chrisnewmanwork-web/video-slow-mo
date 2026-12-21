@@ -27,7 +27,7 @@ smooth instead of stuttering.
    |---|---|
    | Off | Repeats the nearest real frame (steppy slow-mo, fastest export) |
    | Blend | Cross-fades neighbouring frames |
-   | Smart | Estimates motion on the GPU and synthesises motion-compensated in-between frames |
+   | Smart | Estimates motion on the GPU (coarse-to-fine, handles fast camera pans) and synthesises motion-compensated in-between frames, falling back to a cross-fade wherever the motion can't be matched |
 5. Choose the output frame rate (source / 30 / 60 — 60 gives smoother slow-mo from 30 fps footage) and
    **Export**. The result is saved to `Movies/SlowMo` as an H.264 MP4.
 
@@ -40,11 +40,14 @@ the exact source moment to show. The two source frames around that moment are de
 and interpolated. Where the video is sped up (≥ ~1 source frame per output frame) the nearest real frame
 is used instead, which keeps fast sections sharp.
 
-**Smart** mode runs a coarse-to-fine symmetric block-matching pass on the GPU once per source frame pair
-and reuses the motion field for every in-between frame. Pixels where the two motion-warped samples
-disagree (occlusions, motion beyond the search range of about ±54 px at 1080p) fall back to the nearest
-real frame, so the failure mode is a little judder rather than ghosting. It is not a neural interpolator —
-very fast or complex motion will look better with a dedicated tool.
+**Smart** mode estimates a dense motion field between each pair of source frames on the GPU with a
+four-level coarse-to-fine pyramid of symmetric block matching (the coarsest level searches about ±10% of the
+frame, so the fast pans you get when following a horse are handled; each finer level refines the one above).
+The field is computed once per source-frame pair and reused for every in-between frame. Each output pixel
+then samples both frames along the motion. Where the two motion-warped samples still disagree (occlusions,
+parallax, repeating textures such as fence slats) it fades back to a plain cross-fade, so the worst case is
+the Blend look rather than torn or speckled frames. It is not a neural interpolator, so very complex motion
+(for example a horse's legs mid-stride) can still distort slightly.
 
 ### How jump detection works
 
