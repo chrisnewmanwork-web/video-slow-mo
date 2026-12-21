@@ -12,9 +12,12 @@ smooth instead of stuttering.
    - Tap empty space to add a point · drag a point to change its time and speed · long-press an inner
      point to delete it. Use the slider under the graph for fine control, or the presets
      (slow-mo, time-lapse, speed ramp, fast→slow, slow→fast).
+   - **Pinch with two fingers to zoom the timeline** (and drag with two fingers to pan) to pinpoint exact
+     moments in long clips; the graph shows finer time ticks as you zoom. The **+ / − / Fit** buttons do
+     the same, and the graph scrolls to follow the playhead during playback while zoomed.
    - "Smooth curve" eases between points instead of ramping linearly.
    - **Play** previews the timing (the preview player follows the curve live).
-3. Pick **Extra frames for slow sections**:
+3. Pick **Extra frames for slow sections** (Blend is the default):
    | Mode | What it does |
    |---|---|
    | Off | Repeats the nearest real frame (steppy slow-mo, fastest export) |

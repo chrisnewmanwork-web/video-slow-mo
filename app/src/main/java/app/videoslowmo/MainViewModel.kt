@@ -36,7 +36,7 @@ data class EditorState(
     val points: List<SpeedPoint> = emptyList(),
     val smooth: Boolean = true,
     val selected: Int = -1,
-    val interpolation: InterpolationMode = InterpolationMode.SMART,
+    val interpolation: InterpolationMode = InterpolationMode.BLEND,
     val outputFps: Int = 0,
     val loading: Boolean = false,
     val error: String? = null,

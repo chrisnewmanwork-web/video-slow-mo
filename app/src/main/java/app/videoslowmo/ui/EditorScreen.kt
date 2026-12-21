@@ -71,6 +71,7 @@ import app.videoslowmo.MainViewModel
 import app.videoslowmo.export.InterpolationMode
 import app.videoslowmo.model.SpeedCurve
 import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -183,6 +184,8 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
 
     var isPlaying by remember(exo) { mutableStateOf(false) }
     var positionSec by remember(exo) { mutableDoubleStateOf(0.0) }
+    // Visible time range of the speed graph (pinch / buttons zoom it).
+    var window by remember(video.uri) { mutableStateOf(TimeWindow.full(video.durationSec)) }
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlayingNow: Boolean) {
@@ -198,6 +201,11 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
     LaunchedEffect(exo) {
         while (true) {
             positionSec = exo.currentPosition / 1000.0
+            // While playing zoomed in, scroll the graph so the playhead stays visible.
+            val w = window
+            if (exo.isPlaying && w.span < video.durationSec && (positionSec < w.start || positionSec > w.end)) {
+                window = TimeWindow(positionSec - w.span * 0.1, w.span).clamped(video.durationSec)
+            }
             val target = latestCurve.speedAt(positionSec).toFloat()
             if (abs(exo.playbackParameters.speed - target) > 0.01f) {
                 exo.setPlaybackParameters(PlaybackParameters(target))
@@ -278,13 +286,36 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
 
         // ---- Speed curve ---------------------------------------------------------------------
         Card {
-            Text("Speed curve", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Speed curve", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Zoom ${String.format(Locale.US, "%.1f", window.zoomLevel(video.durationSec))}x  ·  " +
+                            "${formatTime(window.start)} – ${formatTime(window.end)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                val zoomAround = { factor: Double ->
+                    // Zoom around the playhead when it is visible, otherwise the centre of the view.
+                    val anchor = if (positionSec in window.start..window.end) positionSec else window.start + window.span / 2
+                    window = window.zoomAround(factor, anchor, (anchor - window.start) / window.span, video.durationSec)
+                }
+                TextButton(onClick = { zoomAround(1 / 1.8) }) { Text("−") }
+                TextButton(onClick = { zoomAround(1.8) }) { Text("+") }
+                TextButton(
+                    onClick = { window = TimeWindow.full(video.durationSec) },
+                    enabled = window.span < video.durationSec,
+                ) { Text("Fit") }
+            }
             Spacer(Modifier.height(8.dp))
             CurveEditor(
                 curve = curve,
                 points = state.points,
                 selected = state.selected,
                 positionSec = positionSec,
+                window = window,
+                onWindowChange = { window = it },
                 onAdd = vm::addPoint,
                 onSelect = vm::selectPoint,
                 onMove = vm::movePoint,
@@ -315,7 +346,8 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
             } else {
                 Text(
                     "Tap the graph to add a point. Drag a point to change its time and speed; " +
-                        "long-press an inner point to delete it. The line below 1x slows the video down.",
+                        "long-press an inner point to delete it. Pinch with two fingers to zoom the " +
+                        "timeline, and drag with two fingers to pan. The line below 1x slows the video down.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
