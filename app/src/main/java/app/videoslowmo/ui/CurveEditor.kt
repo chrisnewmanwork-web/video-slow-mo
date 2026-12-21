@@ -139,6 +139,8 @@ fun CurveEditor(
     onMove: (index: Int, time: Double, speed: Double) -> Unit,
     onDelete: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** Time ranges (start to end, source seconds) to shade, e.g. suggested slow-motion moments. */
+    highlights: List<Pair<Double, Double>> = emptyList(),
 ) {
     val density = LocalDensity.current
     val colors = MaterialTheme.colorScheme
@@ -287,6 +289,17 @@ fun CurveEditor(
         }
 
         clipRect(left = m.left, top = m.top, right = m.right, bottom = m.bottom) {
+            // Suggested moments
+            for ((from, to) in highlights) {
+                val x0 = m.x(from)
+                val x1 = m.x(to)
+                drawRect(
+                    color = playheadColor.copy(alpha = 0.18f),
+                    topLeft = Offset(x0, m.top),
+                    size = Size(x1 - x0, m.bottom - m.top),
+                )
+            }
+
             // Curve over the visible window
             val steps = 240
             val line = Path()

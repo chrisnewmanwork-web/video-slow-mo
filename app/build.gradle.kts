@@ -19,6 +19,16 @@ android {
         targetSdk = 35
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("versionName") as String?) ?: "1.0.0"
+
+        // The horse-detection library ships native code per CPU; modern phones are all arm64.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    // The TensorFlow Lite model must stay uncompressed so it can be memory-mapped.
+    androidResources {
+        noCompress += "tflite"
     }
 
     signingConfigs {
@@ -79,5 +89,32 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
 
+    // On-device object detection, used to find the horse for the jump suggestions.
+    implementation("com.google.mediapipe:tasks-vision:0.10.14")
+
     testImplementation("junit:junit:4.13.2")
 }
+
+// The EfficientDet-Lite0 detector model (Apache-2.0, ~4.5 MB) is downloaded at build time rather than
+// committed to the repository. It is only fetched when missing, so rebuilds work offline.
+val detectorModel = layout.projectDirectory.file("src/main/assets/efficientdet_lite0.tflite").asFile
+val downloadDetectorModel by tasks.registering {
+    outputs.file(detectorModel)
+    doLast {
+        if (!detectorModel.exists() || detectorModel.length() < 1_000_000L) {
+            detectorModel.parentFile.mkdirs()
+            val url = java.net.URI(
+                "https://storage.googleapis.com/mediapipe-models/object_detector/" +
+                    "efficientdet_lite0/float32/1/efficientdet_lite0.tflite",
+            ).toURL()
+            val connection = url.openConnection()
+            connection.connectTimeout = 30_000
+            connection.readTimeout = 120_000
+            connection.getInputStream().use { input ->
+                detectorModel.outputStream().use { output -> input.copyTo(output) }
+            }
+            check(detectorModel.length() > 1_000_000L) { "Downloaded detector model looks truncated" }
+        }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(downloadDetectorModel) }

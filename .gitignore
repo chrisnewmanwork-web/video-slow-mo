@@ -11,3 +11,6 @@
 *.jks
 *.keystore
 !debug.keystore
+
+# Downloaded at build time by the downloadDetectorModel Gradle task
+app/src/main/assets/efficientdet_lite0.tflite

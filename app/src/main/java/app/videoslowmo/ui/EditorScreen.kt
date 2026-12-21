@@ -65,7 +65,9 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import app.videoslowmo.AnalysisState
 import app.videoslowmo.EditorState
+import app.videoslowmo.model.Sensitivity
 import app.videoslowmo.ExportState
 import app.videoslowmo.MainViewModel
 import app.videoslowmo.export.InterpolationMode
@@ -323,6 +325,9 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(220.dp),
+                highlights = state.moments
+                    .filterIndexed { i, _ -> i !in state.disabledMoments }
+                    .map { it.start to it.end },
             )
             Spacer(Modifier.height(8.dp))
 
@@ -367,6 +372,22 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
                 Text("Smooth curve", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = state.smooth, onCheckedChange = vm::setSmooth)
             }
+        }
+
+        // ---- Auto-suggest slow-down moments -------------------------------------------------------
+        Card {
+            SuggestionsSection(
+                vm = vm,
+                state = state,
+                onSeek = { sec ->
+                    positionSec = sec
+                    exo.seekTo((sec * 1000).toLong())
+                    // Bring the moment into view on the graph if it is outside the zoomed window.
+                    if (sec < window.start || sec > window.end) {
+                        window = TimeWindow(sec - window.span * 0.2, window.span).clamped(video.durationSec)
+                    }
+                },
+            )
         }
 
         // ---- Export options ------------------------------------------------------------------
@@ -423,6 +444,97 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
             ExportSection(vm, state.export, context)
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun SuggestionsSection(vm: MainViewModel, state: EditorState, onSeek: (Double) -> Unit) {
+    Text("Auto slow-down for jumps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Finds the horse in the video and suggests slow motion for the moments it is jumping. " +
+            "Works best when the camera follows the horse. Runs on your phone and can take a while on long clips.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(10.dp))
+
+    when (val analysis = state.analysis) {
+        AnalysisState.Idle -> Button(onClick = vm::analyseJumps, modifier = Modifier.fillMaxWidth()) {
+            Text("Find jumps")
+        }
+        is AnalysisState.Running -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinearProgressIndicator(progress = { analysis.progress }, modifier = Modifier.fillMaxWidth())
+            Text("Looking for the horse… ${(analysis.progress * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = vm::cancelAnalysis, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+        }
+        is AnalysisState.Failed -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Couldn't analyse the video: ${analysis.message}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Button(onClick = vm::analyseJumps, modifier = Modifier.fillMaxWidth()) { Text("Try again") }
+        }
+        is AnalysisState.Ready -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val pct = if (analysis.totalFrames == 0) 0 else 100 * analysis.horseFrames / analysis.totalFrames
+            Text(
+                "Horse found in $pct% of the frames.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Text("Sensitivity", style = MaterialTheme.typography.labelLarge)
+            Segmented(
+                options = Sensitivity.entries.map { it.label to it },
+                selected = state.sensitivity,
+                onSelect = vm::setSensitivity,
+            )
+
+            Text("Slow-down speed", style = MaterialTheme.typography.labelLarge)
+            Segmented(
+                options = listOf("0.5x" to 0.5, "0.25x" to 0.25, "0.15x" to 0.15),
+                selected = state.suggestedSpeed,
+                onSelect = vm::setSuggestedSpeed,
+            )
+
+            if (state.moments.isEmpty()) {
+                Text(
+                    if (analysis.horseFrames < 5) {
+                        "No horse was found, so there is nothing to suggest. Try a clip where the horse is " +
+                            "clearly visible."
+                    } else {
+                        "No jumps found. Try a higher sensitivity, or set the slow-down by hand on the graph."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            } else {
+                state.moments.forEachIndexed { i, moment ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(checked = i !in state.disabledMoments, onCheckedChange = { vm.toggleMoment(i) })
+                        Spacer(Modifier.padding(4.dp))
+                        Text(
+                            "Jump ${i + 1}  ·  ${formatTime(moment.start)} – ${formatTime(moment.end)}",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        TextButton(onClick = { onSeek(moment.start) }) { Text("Go to") }
+                    }
+                }
+                Text(
+                    "Shaded areas on the graph show the suggested moments. Applying replaces the current speed " +
+                        "curve; you can still adjust it afterwards.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = vm::applySuggestions,
+                    enabled = state.moments.size > state.disabledMoments.size,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Apply to speed curve") }
+            }
+            OutlinedButton(onClick = vm::analyseJumps, modifier = Modifier.fillMaxWidth()) { Text("Analyse again") }
+        }
     }
 }
 

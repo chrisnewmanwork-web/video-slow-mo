@@ -17,13 +17,18 @@ smooth instead of stuttering.
      the same, and the graph scrolls to follow the playhead during playback while zoomed.
    - "Smooth curve" eases between points instead of ramping linearly.
    - **Play** previews the timing (the preview player follows the curve live).
-3. Pick **Extra frames for slow sections** (Blend is the default):
+3. **Auto slow-down for jumps** (optional): tap **Find jumps** and the app looks for the horse in the clip and
+   suggests slow motion for the moments it is airborne. Shaded areas on the graph show the suggestions; switch
+   individual jumps off, tap **Go to** to preview one, choose the slow-down speed and sensitivity, then
+   **Apply to speed curve** (this replaces the current curve, which you can then fine-tune by hand).
+   See "How jump detection works" below.
+4. Pick **Extra frames for slow sections** (Blend is the default):
    | Mode | What it does |
    |---|---|
    | Off | Repeats the nearest real frame (steppy slow-mo, fastest export) |
    | Blend | Cross-fades neighbouring frames |
    | Smart | Estimates motion on the GPU and synthesises motion-compensated in-between frames |
-4. Choose the output frame rate (source / 30 / 60 — 60 gives smoother slow-mo from 30 fps footage) and
+5. Choose the output frame rate (source / 30 / 60 — 60 gives smoother slow-mo from 30 fps footage) and
    **Export**. The result is saved to `Movies/SlowMo` as an H.264 MP4.
 
 ### How the export works
@@ -41,11 +46,26 @@ disagree (occlusions, motion beyond the search range of about ±54 px at 1080p) 
 real frame, so the failure mode is a little judder rather than ghosting. It is not a neural interpolator —
 very fast or complex motion will look better with a dedicated tool.
 
+### How jump detection works
+
+Everything runs on the phone. Frames are sampled at 8 per second and an on-device object detector
+(MediaPipe + EfficientDet-Lite0, which recognises "horse") finds the horse in each one. The model is about
+4.5 MB and is downloaded by Gradle at build time (`downloadDetectorModel`), not stored in the repo.
+
+The footage is assumed to be filmed **panning with the horse**, so the horse stays roughly in the same place
+in the frame. What changes is its height in the frame relative to where it normally sits: over a fence it
+rises. The app subtracts a rolling baseline of the horse's vertical position, measures the rise in units of the
+horse's own height (so distance from the camera doesn't matter), and treats a sustained rise as a jump, padded
+to include take-off and landing. Sensitivity sets how big the rise must be. This is a heuristic, not a trained
+jump classifier, so check the shaded suggestions: very low-key jumps may be missed, and an exaggerated stride or
+a camera tilt can occasionally look like one. Tune sensitivity per clip.
+
 ### Limitations
 
 - The exported video has **no audio** (re-timing audio needs separate handling). The preview plays audio.
 - The preview shows timing only; interpolation happens on export.
 - Export runs inside the app: keep it open (the screen is kept awake). Long 4K clips with Smart mode are slow.
+- The APK is built for 64-bit ARM (arm64-v8a) phones only; it won't install on x86 emulators.
 - HDR / 10-bit sources are exported as standard 8-bit SDR H.264.
 
 ## Building

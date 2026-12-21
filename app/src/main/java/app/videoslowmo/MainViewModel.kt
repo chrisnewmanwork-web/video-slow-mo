@@ -7,8 +7,14 @@ import androidx.lifecycle.viewModelScope
 import app.videoslowmo.export.ExportOptions
 import app.videoslowmo.export.InterpolationMode
 import app.videoslowmo.export.VideoExporter
+import app.videoslowmo.analysis.HorseTracker
+import app.videoslowmo.analysis.TrackResult
+import app.videoslowmo.model.HorseSample
+import app.videoslowmo.model.JumpAnalyzer
+import app.videoslowmo.model.Sensitivity
 import app.videoslowmo.model.SpeedCurve
 import app.videoslowmo.model.SpeedPoint
+import app.videoslowmo.model.SuggestedMoment
 import app.videoslowmo.model.VideoInfo
 import app.videoslowmo.model.VideoInfoLoader
 import kotlinx.coroutines.CancellationException
@@ -31,8 +37,24 @@ sealed interface ExportState {
     data class Failed(val message: String) : ExportState
 }
 
+sealed interface AnalysisState {
+    data object Idle : AnalysisState
+    data class Running(val progress: Float) : AnalysisState
+
+    /** Finished: [horseFrames] of [totalFrames] sampled frames contained a horse. */
+    data class Ready(val horseFrames: Int, val totalFrames: Int) : AnalysisState
+    data class Failed(val message: String) : AnalysisState
+}
+
 data class EditorState(
     val video: VideoInfo? = null,
+    val analysis: AnalysisState = AnalysisState.Idle,
+    val sensitivity: Sensitivity = Sensitivity.MEDIUM,
+    /** Speed used for the suggested moments. */
+    val suggestedSpeed: Double = 0.25,
+    val moments: List<SuggestedMoment> = emptyList(),
+    /** Indices into [moments] that the user has switched off. */
+    val disabledMoments: Set<Int> = emptySet(),
     val points: List<SpeedPoint> = emptyList(),
     val smooth: Boolean = true,
     val selected: Int = -1,
@@ -55,10 +77,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<EditorState> = _state.asStateFlow()
 
     private val exporter = VideoExporter(app)
+    private val tracker = HorseTracker(app)
     private var exportJob: Job? = null
+    private var analysisJob: Job? = null
+
+    /** Horse track from the last analysis, kept so changing sensitivity doesn't re-run detection. */
+    private var horseSamples: List<HorseSample> = emptyList()
 
     fun loadVideo(uri: Uri) {
-        _state.update { it.copy(loading = true, error = null, export = ExportState.Idle) }
+        analysisJob?.cancel()
+        horseSamples = emptyList()
+        _state.update {
+            it.copy(
+                loading = true, error = null, export = ExportState.Idle,
+                analysis = AnalysisState.Idle, moments = emptyList(), disabledMoments = emptySet(),
+            )
+        }
         viewModelScope.launch {
             try {
                 val info = withContext(Dispatchers.IO) { VideoInfoLoader.load(getApplication(), uri) }
@@ -104,7 +138,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val time = when (index) {
             0 -> 0.0
             last -> video.durationSec
-            else -> t.coerceIn(s.points[index - 1].t + gap, s.points[index + 1].t - gap)
+            else -> {
+                val lo = s.points[index - 1].t + gap
+                val hi = s.points[index + 1].t - gap
+                if (lo >= hi) (s.points[index - 1].t + s.points[index + 1].t) / 2 else t.coerceIn(lo, hi)
+            }
         }
         val updated = s.points.toMutableList().also { it[index] = SpeedPoint(time, snap(speed)) }
         _state.update { it.copy(points = updated, selected = index) }
@@ -143,6 +181,71 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(points = points, selected = -1) }
     }
 
+    // ---- Jump suggestions ----------------------------------------------------------------
+
+    /** Runs horse detection over the clip (slow: decodes and analyses ~8 frames per second of video). */
+    fun analyseJumps() {
+        val video = _state.value.video ?: return
+        if (_state.value.analysis is AnalysisState.Running) return
+        _state.update { it.copy(analysis = AnalysisState.Running(0f), moments = emptyList(), disabledMoments = emptySet()) }
+        analysisJob = viewModelScope.launch {
+            try {
+                val result: TrackResult = tracker.track(video) { p ->
+                    _state.update { cur ->
+                        if (cur.analysis is AnalysisState.Running) cur.copy(analysis = AnalysisState.Running(p)) else cur
+                    }
+                }
+                horseSamples = result.samples
+                _state.update {
+                    it.copy(
+                        analysis = AnalysisState.Ready(result.samples.size, result.framesAnalysed),
+                        moments = detectMoments(video, it.sensitivity),
+                        disabledMoments = emptySet(),
+                    )
+                }
+            } catch (e: CancellationException) {
+                _state.update { it.copy(analysis = AnalysisState.Idle) }
+                throw e
+            } catch (e: Throwable) {
+                _state.update { it.copy(analysis = AnalysisState.Failed(e.message ?: e.javaClass.simpleName)) }
+            }
+        }
+    }
+
+    fun cancelAnalysis() {
+        analysisJob?.cancel()
+    }
+
+    fun setSensitivity(value: Sensitivity) {
+        val video = _state.value.video ?: return
+        _state.update {
+            it.copy(
+                sensitivity = value,
+                moments = if (it.analysis is AnalysisState.Ready) detectMoments(video, value) else it.moments,
+                disabledMoments = emptySet(),
+            )
+        }
+    }
+
+    fun setSuggestedSpeed(speed: Double) = _state.update { it.copy(suggestedSpeed = speed) }
+
+    fun toggleMoment(index: Int) = _state.update {
+        it.copy(disabledMoments = if (index in it.disabledMoments) it.disabledMoments - index else it.disabledMoments + index)
+    }
+
+    /** Replaces the speed curve with one that slows exactly the enabled suggested moments. */
+    fun applySuggestions() {
+        val s = _state.value
+        val video = s.video ?: return
+        val enabled = s.moments.filterIndexed { i, _ -> i !in s.disabledMoments }
+        if (enabled.isEmpty()) return
+        val points = JumpAnalyzer.buildCurve(enabled, video.durationSec, s.suggestedSpeed)
+        _state.update { it.copy(points = points, selected = -1) }
+    }
+
+    private fun detectMoments(video: VideoInfo, sensitivity: Sensitivity): List<SuggestedMoment> =
+        JumpAnalyzer.findJumps(horseSamples, video.durationSec, 1.0 / HorseTracker.SAMPLE_FPS, sensitivity)
+
     // ---- Export --------------------------------------------------------------------------
 
     fun startExport() {
@@ -179,7 +282,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun flat(duration: Double, speed: Double) =
         listOf(SpeedPoint(0.0, speed), SpeedPoint(duration, speed))
 
-    private fun minGap(duration: Double) = max(0.05, duration * 0.005)
+    // Kept small and fixed so points can be placed precisely on long clips (the graph can be zoomed).
+    @Suppress("UNUSED_PARAMETER")
+    private fun minGap(duration: Double) = 0.05
 
     /** Clamp to the supported range and stick to exactly 1x when close, so "normal" is easy to hit. */
     private fun snap(speed: Double): Double {
