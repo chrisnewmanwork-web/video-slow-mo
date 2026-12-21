@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- play triangle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42,32 L42,64 L68,48 Z" />
+    <!-- speed curve -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M28,80 C44,66 58,92 80,72"
+        android:strokeColor="#FF8A5C"
+        android:strokeLineCap="round"
+        android:strokeWidth="5" />
+</vector>

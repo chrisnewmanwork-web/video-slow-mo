@@ -1,0 +1,87 @@
+# Video Slow-Mo
+
+An Android app that loads a video from your phone and re-times it with a **speed curve** — slow down or
+speed up any part of the clip — and generates **extra frames** in the slowed-down sections so they stay
+smooth instead of stuttering.
+
+## Using it
+
+1. **Choose a video** from your gallery (no storage permission needed).
+2. Edit the **speed curve**. The horizontal axis is time through the clip, the vertical axis is speed
+   (0.1x – 8x, logarithmic, with the 1x line highlighted).
+   - Tap empty space to add a point · drag a point to change its time and speed · long-press an inner
+     point to delete it. Use the slider under the graph for fine control, or the presets
+     (slow-mo, time-lapse, speed ramp, fast→slow, slow→fast).
+   - "Smooth curve" eases between points instead of ramping linearly.
+   - **Play** previews the timing (the preview player follows the curve live).
+3. Pick **Extra frames for slow sections**:
+   | Mode | What it does |
+   |---|---|
+   | Off | Repeats the nearest real frame (steppy slow-mo, fastest export) |
+   | Blend | Cross-fades neighbouring frames |
+   | Smart | Estimates motion on the GPU and synthesises motion-compensated in-between frames |
+4. Choose the output frame rate (source / 30 / 60 — 60 gives smoother slow-mo from 30 fps footage) and
+   **Export**. The result is saved to `Movies/SlowMo` as an H.264 MP4.
+
+### How the export works
+
+`MediaExtractor → MediaCodec decoder → OpenGL ES 3 → MediaCodec encoder → MediaMuxer`
+
+For each output frame the speed curve is integrated (`output time = ∫ 1/speed`) and inverted to find
+the exact source moment to show. The two source frames around that moment are decoded to GPU textures
+and interpolated. Where the video is sped up (≥ ~1 source frame per output frame) the nearest real frame
+is used instead, which keeps fast sections sharp.
+
+**Smart** mode runs a coarse-to-fine symmetric block-matching pass on the GPU once per source frame pair
+and reuses the motion field for every in-between frame. Pixels where the two motion-warped samples
+disagree (occlusions, motion beyond the search range of about ±54 px at 1080p) fall back to the nearest
+real frame, so the failure mode is a little judder rather than ghosting. It is not a neural interpolator —
+very fast or complex motion will look better with a dedicated tool.
+
+### Limitations
+
+- The exported video has **no audio** (re-timing audio needs separate handling). The preview plays audio.
+- The preview shows timing only; interpolation happens on export.
+- Export runs inside the app: keep it open (the screen is kept awake). Long 4K clips with Smart mode are slow.
+- HDR / 10-bit sources are exported as standard 8-bit SDR H.264.
+
+## Building
+
+Requires JDK 17 and the Android SDK (API 35).
+
+```bash
+./gradlew testDebugUnitTest      # unit tests (speed-curve maths)
+./gradlew assembleDebug          # debug APK  -> app/build/outputs/apk/debug/
+./gradlew assembleRelease        # release APK -> app/build/outputs/apk/release/
+```
+
+Or open the folder in Android Studio (Ladybug or newer).
+
+## Release APKs (GitHub Actions)
+
+`.github/workflows/release-apk.yml` runs on every push to `main` (and on demand from the **Actions** tab). It
+runs the unit tests, builds a release APK and publishes it as a **GitHub Release** (`v1.0.<run number>`) with the
+APK attached. Download it from the repository's **Releases** page and install it on your phone
+(you may need to allow installing from your browser/files app).
+
+### Signing
+
+By default the release APK is signed with the **debug key**, so it installs fine — but the key differs
+on every CI run, so a newer release can't be installed *over* an older one (uninstall first).
+To get stable, update-able releases, add a release key as repository secrets
+(**Settings → Secrets and variables → Actions**):
+
+```bash
+keytool -genkeypair -v -keystore release.keystore -alias slowmo \
+        -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 release.keystore      # paste the output into KEYSTORE_BASE64
+```
+
+| Secret | Value |
+|---|---|
+| `KEYSTORE_BASE64` | base64 of `release.keystore` |
+| `KEYSTORE_PASSWORD` | keystore password |
+| `KEY_ALIAS` | `slowmo` (or whatever you chose) |
+| `KEY_PASSWORD` | key password |
+
+Keep the keystore file somewhere safe — you need the same key for every future update.
