@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -103,7 +105,7 @@ val downloadDetectorModel by tasks.registering {
     doLast {
         if (!detectorModel.exists() || detectorModel.length() < 1_000_000L) {
             detectorModel.parentFile.mkdirs()
-            val url = java.net.URI(
+            val url = URI(
                 "https://storage.googleapis.com/mediapipe-models/object_detector/" +
                     "efficientdet_lite0/float32/1/efficientdet_lite0.tflite",
             ).toURL()
