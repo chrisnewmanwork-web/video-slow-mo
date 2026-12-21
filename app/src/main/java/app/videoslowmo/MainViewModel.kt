@@ -59,6 +59,7 @@ data class EditorState(
     val smooth: Boolean = true,
     val selected: Int = -1,
     val interpolation: InterpolationMode = InterpolationMode.BLEND,
+    val reduceGhosting: Boolean = true,
     val outputFps: Int = 0,
     val loading: Boolean = false,
     val error: String? = null,
@@ -163,6 +164,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setSmooth(value: Boolean) = _state.update { it.copy(smooth = value) }
     fun setInterpolation(mode: InterpolationMode) = _state.update { it.copy(interpolation = mode) }
+    fun setReduceGhosting(value: Boolean) = _state.update { it.copy(reduceGhosting = value) }
     fun setOutputFps(fps: Int) = _state.update { it.copy(outputFps = fps) }
 
     fun applyPreset(preset: Preset) {
@@ -256,7 +258,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(export = ExportState.Running(0f)) }
         exportJob = viewModelScope.launch {
             try {
-                val uri = exporter.export(video, curve, ExportOptions(s.interpolation, s.outputFps)) { p ->
+                val uri = exporter.export(video, curve, ExportOptions(s.interpolation, s.reduceGhosting, s.outputFps)) { p ->
                     _state.update { cur ->
                         if (cur.export is ExportState.Running) cur.copy(export = ExportState.Running(p)) else cur
                     }

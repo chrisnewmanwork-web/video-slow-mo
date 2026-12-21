@@ -26,9 +26,8 @@ smooth instead of stuttering.
    | Mode | What it does |
    |---|---|
    | Off | Repeats the nearest real frame (steppy slow-mo, fastest export) |
-   | Blend | Cross-fades neighbouring frames |
-   | Smart | Estimates motion on the GPU (coarse-to-fine, handles fast camera pans) and synthesises motion-compensated in-between frames, falling back to a cross-fade wherever the motion can't be matched |
-5. Choose the output frame rate (source / 30 / 60 — 60 gives smoother slow-mo from 30 fps footage) and
+   | Blend | Cross-fades neighbouring frames; **Reduce ghosting** (on by default) lines the cross-fade up with the camera pan so the background doesn't double up |
+   5. Choose the output frame rate (source / 30 / 60 — 60 gives smoother slow-mo from 30 fps footage) and
    **Export**. The result is saved to `Movies/SlowMo` as an H.264 MP4.
 
 ### How the export works
@@ -40,14 +39,17 @@ the exact source moment to show. The two source frames around that moment are de
 and interpolated. Where the video is sped up (≥ ~1 source frame per output frame) the nearest real frame
 is used instead, which keeps fast sections sharp.
 
-**Smart** mode estimates a dense motion field between each pair of source frames on the GPU with a
-four-level coarse-to-fine pyramid of symmetric block matching (the coarsest level searches about ±10% of the
-frame, so the fast pans you get when following a horse are handled; each finer level refines the one above).
-The field is computed once per source-frame pair and reused for every in-between frame. Each output pixel
-then samples both frames along the motion. Where the two motion-warped samples still disagree (occlusions,
-parallax, repeating textures such as fence slats) it fades back to a plain cross-fade, so the worst case is
-the Blend look rather than torn or speckled frames. It is not a neural interpolator, so very complex motion
-(for example a horse's legs mid-stride) can still distort slightly.
+**Blend with Reduce ghosting.** A plain cross-fade of two frames doubles anything that moved between them.
+Footage panned with a subject moves in a few distinct ways (the subject is locked to the camera, the
+background slides past, nearer objects slide past faster). For each pair of source frames the app finds a
+coarse motion field on the GPU (a three-level coarse-to-fine block search, covering about ±10% of the frame so
+fast pans are handled), reduces it to the two or three dominant whole-frame motions, and works out on a coarse
+grid which of those motions (or none) best lines the frames up in each area. Each area is then cross-faded
+along its own motion, so the content overlaps instead of doubling. Where no candidate motion fits it fades back
+to a plain cross-fade, and because there are only a handful of whole-layer motions (not a vector per pixel) it
+cannot tear or smear. The analysis runs once per frame pair and is shared by every in-between frame, so the
+result is steady from frame to frame. Turn the switch off to get the plain cross-fade. (An earlier
+per-pixel "Smart" interpolation mode was removed: it looked worse than a cross-fade on real footage.)
 
 ### How jump detection works
 
@@ -67,7 +69,7 @@ a camera tilt can occasionally look like one. Tune sensitivity per clip.
 
 - The exported video has **no audio** (re-timing audio needs separate handling). The preview plays audio.
 - The preview shows timing only; interpolation happens on export.
-- Export runs inside the app: keep it open (the screen is kept awake). Long 4K clips with Smart mode are slow.
+- Export runs inside the app: keep it open (the screen is kept awake). Long 4K clips with Reduce ghosting on are slower.
 - The APK is built for 64-bit ARM (arm64-v8a) phones only; it won't install on x86 emulators.
 - HDR / 10-bit sources are exported as standard 8-bit SDR H.264.
 

@@ -401,7 +401,6 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
                 options = listOf(
                     "Off" to InterpolationMode.NONE,
                     "Blend" to InterpolationMode.BLEND,
-                    "Smart" to InterpolationMode.SMART,
                 ),
                 selected = state.interpolation,
                 onSelect = vm::setInterpolation,
@@ -410,14 +409,31 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
             Text(
                 when (state.interpolation) {
                     InterpolationMode.NONE -> "Repeats the nearest real frame. Fastest; slow-motion looks steppy."
-                    InterpolationMode.BLEND -> "Cross-fades between frames. Fast and smooth, with some ghosting on quick motion."
-                    InterpolationMode.SMART -> "Estimates motion on the GPU and synthesises in-between frames. " +
-                        "Best quality; slower to export."
+                    InterpolationMode.BLEND -> "Cross-fades between neighbouring frames for smooth slow motion."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
             )
+            if (state.interpolation == InterpolationMode.BLEND) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Reduce ghosting", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Lines the cross-fade up with the camera pan so the background and fence don't " +
+                                "double up. Slightly slower to export.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = state.reduceGhosting,
+                        onCheckedChange = vm::setReduceGhosting,
+                        enabled = !exporting,
+                    )
+                }
+            }
 
             Spacer(Modifier.height(12.dp))
             Text("Output frame rate", style = MaterialTheme.typography.labelLarge)

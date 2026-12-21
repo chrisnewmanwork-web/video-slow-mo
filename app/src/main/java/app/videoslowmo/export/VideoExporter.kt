@@ -35,15 +35,14 @@ enum class InterpolationMode {
     /** Repeat the nearest source frame. */
     NONE,
 
-    /** Crossfade between neighbouring source frames. */
+    /** Cross-fade between neighbouring source frames. */
     BLEND,
-
-    /** Motion-compensated interpolation (GPU block matching). */
-    SMART,
 }
 
 data class ExportOptions(
-    val interpolation: InterpolationMode = InterpolationMode.SMART,
+    val interpolation: InterpolationMode = InterpolationMode.BLEND,
+    /** For BLEND: line the cross-fade up along the dominant motions so it doesn't double moving content. */
+    val reduceGhosting: Boolean = true,
     /** Output frame rate; 0 keeps the source frame rate (capped at 60). */
     val outputFps: Int = 0,
 )
@@ -198,7 +197,10 @@ class VideoExporter(private val context: Context) {
                     alpha = if (alpha < 0.5) 0.0 else 1.0
                 }
 
-                interpolator.render(alpha.toFloat(), smart = options.interpolation == InterpolationMode.SMART)
+                interpolator.render(
+                    alpha.toFloat(),
+                    reduceGhosting = options.interpolation == InterpolationMode.BLEND && options.reduceGhosting,
+                )
                 egl.setPresentationTime(k.toLong() * 1_000_000_000L / outFps)
                 egl.swapBuffers()
                 drain.drain(endOfStream = false)
