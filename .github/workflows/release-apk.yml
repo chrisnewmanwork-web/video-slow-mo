@@ -36,8 +36,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # The ubuntu runner image already ships the Android SDK; just make sure licences are accepted
+      # so Gradle can download any missing platform / build-tools package.
+      - name: Accept Android SDK licenses
+        run: |
+          SDKMANAGER="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n1)"
+          if [ -n "$SDKMANAGER" ]; then yes | "$SDKMANAGER" --licenses > /dev/null || true; fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
