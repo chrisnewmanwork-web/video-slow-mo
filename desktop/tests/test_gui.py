@@ -114,3 +114,16 @@ def test_export_through_the_window(window, app, tmp_path, monkeypatch):
     assert window.export_worker is None, "export did not finish"
     assert os.path.exists(out) and os.path.getsize(out) > 10_000
     assert window.export_status.text().startswith("Saved to")
+
+
+def test_sensitivity_and_speed_are_radio_buttons(window, app):
+    from showjumping_slowmo.core.jumps import Sensitivity
+
+    m = window.model
+    m.analysis = "ready"
+    m.changed.emit()
+    assert window.sens_buttons[Sensitivity.MEDIUM].isChecked() and window.speed_buttons[0.5].isChecked()
+    window.sens_buttons[Sensitivity.HIGH].click()
+    window.speed_buttons[0.25].click()
+    assert m.sensitivity is Sensitivity.HIGH and m.suggested_speed == 0.25
+    assert window.sens_buttons[Sensitivity.HIGH].isChecked() and window.speed_buttons[0.25].isChecked()

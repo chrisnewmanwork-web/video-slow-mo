@@ -9,8 +9,8 @@ from PySide6.QtGui import QDesktopServices, QImage, QKeySequence, QPixmap, QShor
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGroupBox, QHBoxLayout, QLabel, QMainWindow,
-    QMessageBox, QProgressBar, QPushButton, QScrollArea, QSlider, QSplitter, QVBoxLayout, QWidget,
+    QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGroupBox, QHBoxLayout, QLabel, QMainWindow,
+    QMessageBox, QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSplitter, QVBoxLayout, QWidget,
 )
 
 from ..core import video as video_mod
@@ -291,21 +291,29 @@ class MainWindow(QMainWindow):
         self.jump_options = QWidget()
         jl = QVBoxLayout(self.jump_options)
         jl.setContentsMargins(0, 0, 0, 0)
+        jl.addWidget(QLabel("Sensitivity"))
+        self.sens_group = QButtonGroup(self)
+        self.sens_buttons = {}
         r1 = QHBoxLayout()
-        r1.addWidget(QLabel("Sensitivity"))
-        self.sens_box = QComboBox()
-        for s in Sensitivity:
-            self.sens_box.addItem(s.label, s)
-        self.sens_box.activated.connect(lambda i: self.model.set_sensitivity(self.sens_box.itemData(i)))
-        r1.addWidget(self.sens_box, 1)
+        for s_ in Sensitivity:
+            rb = QRadioButton(s_.label)
+            self.sens_group.addButton(rb)
+            self.sens_buttons[s_] = rb
+            rb.clicked.connect(lambda _c=False, v=s_: self.model.set_sensitivity(v))
+            r1.addWidget(rb)
+        r1.addStretch(1)
         jl.addLayout(r1)
+        jl.addWidget(QLabel("Slow-down speed"))
+        self.speed_group = QButtonGroup(self)
+        self.speed_buttons = {}
         r2 = QHBoxLayout()
-        r2.addWidget(QLabel("Slow-down speed"))
-        self.speed_box = QComboBox()
         for label, v in (("0.5x (recommended)", 0.5), ("0.25x", 0.25), ("0.15x", 0.15)):
-            self.speed_box.addItem(label, v)
-        self.speed_box.activated.connect(lambda i: self.model.set_suggested_speed(self.speed_box.itemData(i)))
-        r2.addWidget(self.speed_box, 1)
+            rb = QRadioButton(label)
+            self.speed_group.addButton(rb)
+            self.speed_buttons[v] = rb
+            rb.clicked.connect(lambda _c=False, val=v: self.model.set_suggested_speed(val))
+            r2.addWidget(rb)
+        r2.addStretch(1)
         jl.addLayout(r2)
         jl.addWidget(hint("Recommended: 0.5x gives a much more professional-looking result."))
         jl.addWidget(hint(
@@ -627,8 +635,8 @@ class MainWindow(QMainWindow):
             pct = 0 if m.frames_analysed == 0 else 100 * len(m.horse_samples) // m.frames_analysed
             self.analysis_label.setText(f"Horse found in {pct}% of the frames.")
         self.jump_options.setVisible(a == "ready")
-        self.sens_box.setCurrentIndex(list(Sensitivity).index(m.sensitivity))
-        self.speed_box.setCurrentIndex(max(0, self.speed_box.findData(m.suggested_speed)))
+        self.sens_buttons[m.sensitivity].setChecked(True)
+        self.speed_buttons.get(m.suggested_speed, self.speed_buttons[0.5]).setChecked(True)
         self._rebuild_moments()
 
         # export
