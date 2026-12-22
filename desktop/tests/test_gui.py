@@ -105,8 +105,12 @@ def test_export_through_the_window(window, app, tmp_path, monkeypatch):
     window.model.reduce_ghosting = False
     window.export()
     assert window.export_worker is not None
-    window.export_worker.wait(120000)
-    for _ in range(20):
+    import time
+
+    deadline = time.time() + 120
+    while window.export_worker is not None and time.time() < deadline:
         app.processEvents()
+        time.sleep(0.02)
+    assert window.export_worker is None, "export did not finish"
     assert os.path.exists(out) and os.path.getsize(out) > 10_000
     assert window.export_status.text().startswith("Saved to")

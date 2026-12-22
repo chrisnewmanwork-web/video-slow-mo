@@ -486,12 +486,15 @@ class MainWindow(QMainWindow):
         self.model.set_analysis_running()
         w = AnalysisWorker(self.model.video)
         self.analysis_worker = w
-        w.progress.connect(lambda p: self.analysis_bar.setValue(int(p * 1000)))
+        w.progress.connect(self._analysis_progress)
         w.done.connect(self._analysis_done)
         w.failed.connect(self._analysis_failed)
         w.stopped.connect(self._analysis_stopped)
         w.finished.connect(self._analysis_finished)
         w.start()
+
+    def _analysis_progress(self, p):
+        self.analysis_bar.setValue(int(p * 1000))
 
     def _analysis_finished(self):
         self.analysis_worker = None
@@ -526,14 +529,27 @@ class MainWindow(QMainWindow):
         self.export_worker = w
         self._last_export = path
         self.export_status.setText("Exporting…")
-        w.progress.connect(lambda p: (self.export_bar.setValue(int(p * 1000)),
-                                      self.export_status.setText(f"Exporting… {int(p * 100)}%")))
-        w.done.connect(lambda p: self.export_status.setText(f"Saved to {p}"))
-        w.failed.connect(lambda m: self.export_status.setText(f"Export failed: {m}"))
-        w.stopped.connect(lambda: self.export_status.setText("Export cancelled."))
+        # Connect to methods of this window (not lambdas) so the slots run on the GUI thread.
+        w.progress.connect(self._export_progress)
+        w.done.connect(self._export_done)
+        w.failed.connect(self._export_failed)
+        w.stopped.connect(self._export_stopped)
         w.finished.connect(self._export_finished)
         self.refresh()
         w.start()
+
+    def _export_progress(self, p):
+        self.export_bar.setValue(int(p * 1000))
+        self.export_status.setText(f"Exporting… {int(p * 100)}%")
+
+    def _export_done(self, path):
+        self.export_status.setText(f"Saved to {path}")
+
+    def _export_failed(self, message):
+        self.export_status.setText(f"Export failed: {message}")
+
+    def _export_stopped(self):
+        self.export_status.setText("Export cancelled.")
 
     def _export_finished(self):
         self.export_worker = None

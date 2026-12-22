@@ -68,7 +68,7 @@ jobs:
         working-directory: desktop
         env:
           QT_QPA_PLATFORM: offscreen
-        run: timeout 900 python -m pytest -q tests
+        run: timeout 600 python -m pytest -v -o faulthandler_timeout=120 tests
 
       - name: Build the app, tar.gz and AppImage
         run: desktop/packaging/linux/build.sh "$VERSION_NAME"
