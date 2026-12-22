@@ -190,8 +190,10 @@ class MainWindow(QMainWindow):
         s.setValue("sensitivity", m.sensitivity.name)
 
     def _first_run_tips(self):
-        self.show_tips()
+        if self.settings.value("tips_seen", False, type=bool):
+            return
         self.settings.setValue("tips_seen", True)
+        self.show_tips()
 
     def show_tips(self):
         box = QMessageBox(self)
