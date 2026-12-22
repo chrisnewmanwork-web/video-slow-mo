@@ -2,7 +2,11 @@
 
 package app.videoslowmo.ui
 
+import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -92,14 +96,25 @@ import kotlin.math.roundToInt
 fun EditorApp(vm: MainViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
 
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val appContext = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) vm.loadVideo(uri)
+        if (uri != null) {
+            vm.loadVideo(uri)
+            // Lets the progress notification show during long exports; the app works without it.
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
     }
     val pickVideo = {
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
     }
 
-    // Keep the screen awake while exporting (the export runs inside the app, not a service).
+    // Keep the screen awake while exporting in the foreground (a foreground service covers screen-off).
     val view = LocalView.current
     val exporting = state.export is ExportState.Running
     DisposableEffect(exporting) {
@@ -181,6 +196,38 @@ private fun EmptyState(onPick: () -> Unit) {
         )
         Spacer(Modifier.height(24.dp))
         Button(onClick = onPick) { Text("Choose a video") }
+        Spacer(Modifier.height(24.dp))
+        AboutLine()
+    }
+}
+
+@Composable
+private fun AboutLine() {
+    val context = LocalContext.current
+    val version = remember {
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            "Showjumping Slow-Mo" + if (version.isNotEmpty()) "  ·  v$version" else "",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row {
+            TextButton(onClick = { openLink(context, PRIVACY_URL) }) { Text("Privacy policy") }
+            TextButton(onClick = { openLink(context, SUPPORT_URL) }) { Text("Support & feedback") }
+        }
+    }
+}
+
+private fun openLink(context: Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
     }
 }
 
@@ -560,6 +607,8 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
 
             ExportSection(vm, state.export, context)
         }
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AboutLine() }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -681,7 +730,7 @@ private fun ExportSection(vm: MainViewModel, export: ExportState, context: Conte
         is ExportState.Running -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LinearProgressIndicator(progress = { export.progress }, modifier = Modifier.fillMaxWidth())
             Text(
-                "Exporting… ${(export.progress * 100).roundToInt()}%  (keep the app open)",
+                "Exporting… ${(export.progress * 100).roundToInt()}%  (keeps running if the screen locks)",
                 style = MaterialTheme.typography.bodySmall,
             )
             OutlinedButton(onClick = vm::cancelExport, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
@@ -839,4 +888,5 @@ private fun formatSavedDate(millis: Long): String =
     java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
         .format(java.util.Date(millis))
 
+private const val SUPPORT_URL = "https://github.com/chrisnewmanwork-web/video-slow-mo/issues"
 private const val PRIVACY_URL = "https://github.com/chrisnewmanwork-web/video-slow-mo/blob/main/PRIVACY.md"

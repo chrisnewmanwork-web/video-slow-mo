@@ -401,12 +401,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val video = _state.value.video ?: return
         if (_state.value.analysis is AnalysisState.Running) return
         _state.update { it.copy(analysis = AnalysisState.Running(0f), moments = emptyList(), disabledMoments = emptySet()) }
+        ForegroundWork.begin(getApplication(), "analysis", "Finding jumps", ::cancelAnalysis)
         analysisJob = viewModelScope.launch {
             try {
                 val result: TrackResult = tracker.track(video) { p ->
                     _state.update { cur ->
                         if (cur.analysis is AnalysisState.Running) cur.copy(analysis = AnalysisState.Running(p)) else cur
                     }
+                    ForegroundWork.progress("analysis", p)
                 }
                 horseSamples = result.samples
                 _state.update {
@@ -416,11 +418,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         disabledMoments = emptySet(),
                     )
                 }
+                ForegroundWork.end("analysis", "Jump search finished", "Open the app to review the suggestions")
             } catch (e: CancellationException) {
                 _state.update { it.copy(analysis = AnalysisState.Idle) }
+                ForegroundWork.end("analysis")
                 throw e
             } catch (e: Throwable) {
                 _state.update { it.copy(analysis = AnalysisState.Failed(e.message ?: e.javaClass.simpleName)) }
+                ForegroundWork.end("analysis")
             }
         }
     }
@@ -475,19 +480,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val curve = s.curve ?: return
         if (s.export is ExportState.Running) return
         _state.update { it.copy(export = ExportState.Running(0f)) }
+        ForegroundWork.begin(getApplication(), "export", "Exporting slow-mo video", ::cancelExport)
         exportJob = viewModelScope.launch {
             try {
                 val uri = exporter.export(video, curve, ExportOptions(s.interpolation, s.reduceGhosting, s.outputFps)) { p ->
                     _state.update { cur ->
                         if (cur.export is ExportState.Running) cur.copy(export = ExportState.Running(p)) else cur
                     }
+                    ForegroundWork.progress("export", p)
                 }
                 _state.update { it.copy(export = ExportState.Done(uri)) }
+                ForegroundWork.end("export", "Export finished", "Saved to Movies/SlowMo")
             } catch (e: CancellationException) {
                 _state.update { it.copy(export = ExportState.Idle) }
+                ForegroundWork.end("export")
                 throw e
             } catch (e: Throwable) {
                 _state.update { it.copy(export = ExportState.Failed(e.message ?: e.javaClass.simpleName)) }
+                ForegroundWork.end("export", "Export failed", e.message)
             }
         }
     }
