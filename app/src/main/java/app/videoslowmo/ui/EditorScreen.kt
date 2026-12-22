@@ -105,7 +105,7 @@ fun EditorApp(vm: MainViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Video Slow-Mo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text("Showjumping Slow-Mo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     state.video?.let {
                         Text(
                             it.name,
@@ -422,7 +422,8 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
                         Text("Reduce ghosting", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             "Lines the cross-fade up with the camera pan so the background and fence don't " +
-                                "double up. Slightly slower to export.",
+                                "double up. Slightly slower to export. Recommended for video shot outdoors, " +
+                                "where it works best.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -512,6 +513,11 @@ private fun SuggestionsSection(vm: MainViewModel, state: EditorState, onSeek: (D
                 options = listOf("0.5x" to 0.5, "0.25x" to 0.25, "0.15x" to 0.15),
                 selected = state.suggestedSpeed,
                 onSelect = vm::setSuggestedSpeed,
+            )
+            Text(
+                "Recommended: 0.5x gives a much more professional-looking result.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             if (state.moments.isEmpty()) {

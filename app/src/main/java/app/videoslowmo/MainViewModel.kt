@@ -51,7 +51,7 @@ data class EditorState(
     val analysis: AnalysisState = AnalysisState.Idle,
     val sensitivity: Sensitivity = Sensitivity.MEDIUM,
     /** Speed used for the suggested moments. */
-    val suggestedSpeed: Double = 0.25,
+    val suggestedSpeed: Double = 0.5,
     val moments: List<SuggestedMoment> = emptyList(),
     /** Indices into [moments] that the user has switched off. */
     val disabledMoments: Set<Int> = emptySet(),

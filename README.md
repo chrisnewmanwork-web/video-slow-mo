@@ -1,4 +1,4 @@
-# Video Slow-Mo
+# Showjumping Slow-Mo
 
 An Android app that loads a video from your phone and re-times it with a **speed curve** — slow down or
 speed up any part of the clip — and generates **extra frames** in the slowed-down sections so they stay
@@ -113,3 +113,8 @@ base64 -w0 release.keystore      # paste the output into KEYSTORE_BASE64
 | `KEY_PASSWORD` | key password |
 
 Keep the keystore file somewhere safe — you need the same key for every future update.
+
+## Tips
+
+- **Reduce ghosting** works best on video shot outdoors.
+- Use **0.5x** as the auto-detected slow-down speed for the most professional-looking result (it is the default).
