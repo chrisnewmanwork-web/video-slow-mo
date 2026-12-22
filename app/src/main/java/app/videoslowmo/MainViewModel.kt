@@ -57,6 +57,8 @@ data class EditorState(
     /** Speed used for the suggested moments. */
     val suggestedSpeed: Double = 0.5,
     val moments: List<SuggestedMoment> = emptyList(),
+    /** Total length (seconds) of each slow-down added in tap-to-mark mode. */
+    val markLength: Double = 1.5,
     /** Indices into [moments] that the user has switched off. */
     val disabledMoments: Set<Int> = emptySet(),
     val points: List<SpeedPoint> = emptyList(),
@@ -260,14 +262,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Slows the video around [t] (the playhead) at the suggested speed, for jumps the detector missed. */
-    fun slowDownAt(t: Double) {
+    fun slowDownAt(t: Double, before: Double = 0.5, after: Double = 0.5) {
         val s = _state.value
         val video = s.video ?: return
         val gap = minGap(video.durationSec)
-        val half = 0.5
         val centre = t.coerceIn(0.0, video.durationSec)
         val built = JumpAnalyzer.buildCurve(
-            listOf(SuggestedMoment(centre - half, centre + half, 1.0)),
+            listOf(SuggestedMoment(centre - before, centre + after, 1.0)),
             video.durationSec, s.suggestedSpeed,
         )
         // Keep only the new inner points; the video's first and last points stay as they are.
@@ -279,6 +280,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val updated = (kept + fresh).sortedBy { it.t }
         commit(updated, -1)
     }
+
+    /**
+     * Tap-to-mark mode: the user taps while watching, so the slow-down starts a little before the
+     * tap (reaction time) and runs on after it. [length] is the total slow-down in seconds.
+     */
+    fun markMoment(t: Double) {
+        val length = _state.value.markLength
+        slowDownAt(t, before = length * 0.6, after = length * 0.4)
+    }
+
+    fun setMarkLength(value: Double) = _state.update { it.copy(markLength = value) }
 
     fun addPoint(t: Double, speed: Double) {
         val s = _state.value

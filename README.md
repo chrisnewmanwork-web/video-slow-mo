@@ -22,6 +22,9 @@ smooth instead of stuttering.
    individual jumps off, tap **Go to** to preview one, choose the slow-down speed and sensitivity, then
    **Apply to speed curve** (this replaces the current curve, which you can then fine-tune by hand).
    See "How jump detection works" below.
+   **Tap to mark** is the manual alternative: switch the card to *Tap to mark*, play the video and tap
+   **Slow down here** on the video each time the horse jumps. Each tap adds a slow-down starting just before
+   the tap (to allow for reaction time); choose its length and speed in the card. Undo removes a mistaken tap.
 4. Pick **Extra frames for slow sections** (Blend is the default):
    | Mode | What it does |
    |---|---|

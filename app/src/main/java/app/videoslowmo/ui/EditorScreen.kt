@@ -65,7 +65,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -291,11 +293,17 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
     }
 
     val exporting = state.export is ExportState.Running
+    val scroll = rememberScrollState()
+    var tapMode by remember(video.uri) { mutableStateOf(false) }
+    var lastMark by remember(video.uri) { mutableStateOf<Double?>(null) }
+    val haptics = LocalHapticFeedback.current
+    // Switching to tap mode jumps back up to the video so the user can watch and tap.
+    LaunchedEffect(tapMode) { if (tapMode) scroll.animateScrollTo(0) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -329,6 +337,32 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
                     style = MaterialTheme.typography.labelLarge,
                     color = Color.White,
                 )
+                if (tapMode) {
+                    Button(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            vm.markMoment(positionSec)
+                            lastMark = positionSec
+                        },
+                        enabled = !exporting,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp),
+                    ) { Text("Slow down here") }
+                    lastMark?.let {
+                        Text(
+                            "Marked ${formatTime(it)}",
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(10.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0x99000000))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -517,6 +551,8 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
             SuggestionsSection(
                 vm = vm,
                 state = state,
+                tapMode = tapMode,
+                onTapMode = { tapMode = it },
                 onSeek = { sec ->
                     positionSec = sec
                     exo.seekTo((sec * 1000).toLong())
@@ -617,11 +653,51 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
 private fun SuggestionsSection(
     vm: MainViewModel,
     state: EditorState,
+    tapMode: Boolean,
+    onTapMode: (Boolean) -> Unit,
     onSeek: (Double) -> Unit,
     onPlay: (Double, Double) -> Unit,
 ) {
-    Text("Auto slow-down for jumps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(4.dp))
+    Text("Slow down the jumps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(8.dp))
+    Segmented(
+        options = listOf("Auto detect" to false, "Tap to mark" to true),
+        selected = tapMode,
+        onSelect = onTapMode,
+        enabled = state.analysis !is AnalysisState.Running,
+    )
+    Spacer(Modifier.height(10.dp))
+
+    if (tapMode) {
+        Text(
+            "Play the video and tap \"Slow down here\" on the video each time the horse jumps. Each tap adds a " +
+                "slow-down starting just before the tap, at the slow-down speed below. Made a mistake? Use Undo " +
+                "under the speed graph.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text("Slow-down speed", style = MaterialTheme.typography.labelLarge)
+        Segmented(
+            options = listOf("0.5x" to 0.5, "0.25x" to 0.25, "0.15x" to 0.15),
+            selected = state.suggestedSpeed,
+            onSelect = vm::setSuggestedSpeed,
+        )
+        Text(
+            "Recommended: 0.5x gives a much more professional-looking result.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text("Length of each slow-down", style = MaterialTheme.typography.labelLarge)
+        Segmented(
+            options = listOf("Short" to 1.0, "Standard" to 1.5, "Long" to 2.5),
+            selected = state.markLength,
+            onSelect = vm::setMarkLength,
+        )
+        return
+    }
+
     Text(
         "Finds the horse in the video and suggests slow motion for the moments it is jumping. " +
             "Works best when the camera follows the horse. Runs on your phone and can take a while on long clips.",
