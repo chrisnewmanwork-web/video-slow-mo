@@ -68,16 +68,20 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease -PversionName="$VERSION_NAME" -PversionCode="$VERSION_CODE"
+        run: ./gradlew --no-daemon assembleRelease bundleRelease -PversionName="$VERSION_NAME" -PversionCode="$VERSION_CODE"
 
-      - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk "ShowjumpingSlowMo-v${VERSION_NAME}.apk"
+      - name: Name the APK and app bundle
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "ShowjumpingSlowMo-v${VERSION_NAME}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "ShowjumpingSlowMo-v${VERSION_NAME}.aab"
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: ShowjumpingSlowMo-v${{ env.VERSION_NAME }}
-          path: ShowjumpingSlowMo-v${{ env.VERSION_NAME }}.apk
+          path: |
+            ShowjumpingSlowMo-v${{ env.VERSION_NAME }}.apk
+            ShowjumpingSlowMo-v${{ env.VERSION_NAME }}.aab
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -87,4 +91,6 @@ jobs:
           name: Showjumping Slow-Mo v${{ env.VERSION_NAME }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
-          files: ShowjumpingSlowMo-v${{ env.VERSION_NAME }}.apk
+          files: |
+            ShowjumpingSlowMo-v${{ env.VERSION_NAME }}.apk
+            ShowjumpingSlowMo-v${{ env.VERSION_NAME }}.aab

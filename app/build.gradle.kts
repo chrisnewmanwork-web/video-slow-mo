@@ -13,12 +13,12 @@ val releaseKeystore: String? = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNot
 
 android {
     namespace = "app.videoslowmo"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.videoslowmo"
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 36
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("versionName") as String?) ?: "1.0.0"
 
@@ -92,7 +92,7 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.5.1")
 
     // On-device object detection, used to find the horse for the jump suggestions.
-    implementation("com.google.mediapipe:tasks-vision:0.10.14")
+    implementation("com.google.mediapipe:tasks-vision:0.10.26")
 
     testImplementation("junit:junit:4.13.2")
 }

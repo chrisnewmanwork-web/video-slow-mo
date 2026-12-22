@@ -717,6 +717,7 @@ private fun shareVideo(context: Context, uri: Uri) {
 
 @Composable
 private fun TipsDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Quick tips") },
@@ -730,6 +731,18 @@ private fun TipsDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_URL))
+                    try {
+                        context.startActivity(intent)
+                    } catch (_: ActivityNotFoundException) {
+                        // No browser installed.
+                    }
+                },
+            ) { Text("Privacy policy") }
+        },
     )
 }
 
@@ -781,3 +794,5 @@ private fun MomentThumb(video: VideoInfo, timeSec: Double, onClick: () -> Unit) 
         )
     }
 }
+
+private const val PRIVACY_URL = "https://github.com/chrisnewmanwork-web/video-slow-mo/blob/main/PRIVACY.md"

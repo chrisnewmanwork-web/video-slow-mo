@@ -120,3 +120,7 @@ Keep the keystore file somewhere safe — you need the same key for every future
 
 - **Reduce ghosting** works best on video shot outdoors.
 - Use **0.5x** as the auto-detected slow-down speed for the most professional-looking result (it is the default).
+
+## Google Play
+
+Each release also attaches an Android App Bundle (`.aab`) for Play. See [docs/PLAY_STORE.md](docs/PLAY_STORE.md) for the checklist and the Data safety answers, and [PRIVACY.md](PRIVACY.md) for the privacy policy. The app targets API 36.
