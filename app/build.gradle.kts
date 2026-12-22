@@ -25,7 +25,11 @@ android {
         // The horse-detection library ships native code per CPU; modern phones are all arm64.
         ndk {
             abiFilters += listOf("arm64-v8a")
+            // The CI emulator is x86_64: -PtestAbi=x86_64 adds it for the instrumented-test build only.
+            (project.findProperty("testAbi") as String?)?.let { abiFilters += listOf(it) }
         }
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // The TensorFlow Lite model must stay uncompressed so it can be memory-mapped.
@@ -96,6 +100,13 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
 // The EfficientDet-Lite0 detector model (Apache-2.0, ~4.5 MB) is downloaded at build time rather than

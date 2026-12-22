@@ -1,0 +1,119 @@
+package app.videoslowmo
+
+import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+
+/**
+ * Drives the real app on an emulator with a real clip (a 12 s excerpt of the user's 1080p60 test
+ * video): load it, switch to Tap to mark, play, tap "Slow down here" mid-playback and check that
+ * the preview keeps playing and the speed curve gained a slow section.
+ */
+@OptIn(ExperimentalTestApi::class)
+class TapToMarkTest {
+
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    private lateinit var vm: MainViewModel
+    private lateinit var clip: Uri
+    private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+
+    @Before
+    fun loadClip() {
+        val instr = InstrumentationRegistry.getInstrumentation()
+        val out = File(instr.targetContext.cacheDir, "test_clip.mp4")
+        instr.context.assets.open("test_clip.mp4").use { input ->
+            out.outputStream().use { input.copyTo(it) }
+        }
+        clip = Uri.fromFile(out)
+        rule.runOnUiThread {
+            vm = ViewModelProvider(rule.activity)[MainViewModel::class.java]
+            vm.loadVideo(clip)
+        }
+        rule.waitUntilExactlyOneExists(hasText("Play"), 30_000)
+    }
+
+    private fun shot(name: String) {
+        val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "shots")
+        dir.mkdirs()
+        device.takeScreenshot(File(dir, "$name.png"))
+    }
+
+    /** The "0:03 / 0:12 · Preview shows timing only…" line, as seconds elapsed. */
+    private fun playheadSeconds(): Int {
+        val node = rule.onNode(hasText(" / ", substring = true) and hasText("Preview shows timing", substring = true))
+            .fetchSemanticsNode()
+        val text = node.config.getOrNull(SemanticsProperties.Text)!!.joinToString("") { it.text }
+        val (m, s) = text.substringBefore(" / ").trim().split(":").map { it.toInt() }
+        return m * 60 + s
+    }
+
+    @Test
+    fun tappingSlowDownWhilePlayingKeepsPlaying() {
+        shot("1_loaded")
+        rule.onNodeWithText("Tap to mark").performClick()
+        rule.waitUntilExactlyOneExists(hasText("Slow down here"), 10_000)
+
+        val pointsBefore = vm.state.value.points.size
+        rule.onNodeWithText("Play").performClick()
+        rule.waitUntilExactlyOneExists(hasText("Pause"), 10_000)
+        Thread.sleep(2_500)
+        val before = playheadSeconds()
+        shot("2_playing")
+
+        rule.onNodeWithText("Slow down here").performClick()
+        shot("3_just_tapped")
+
+        // Playback must still be running a moment later, and the clock must keep advancing.
+        Thread.sleep(3_000)
+        rule.waitForIdle()
+        shot("4_after_tap")
+        rule.onNodeWithText("Pause").assertExists()
+        val after = playheadSeconds()
+        assertTrue("playhead did not advance after the tap ($before -> $after)", after > before)
+
+        // The curve gained a slow section.
+        val s = vm.state.value
+        assertTrue("no points were added", s.points.size > pointsBefore)
+        assertTrue("slowest speed should be the slow-down speed", s.points.minOf { it.speed } <= s.suggestedSpeed + 1e-6)
+    }
+
+    @Test
+    fun repeatedTapsKeepPlayingAndCanBeUndone() {
+        rule.onNodeWithText("Tap to mark").performClick()
+        rule.waitUntilExactlyOneExists(hasText("Slow down here"), 10_000)
+        rule.onNodeWithText("Play").performClick()
+        rule.waitUntilExactlyOneExists(hasText("Pause"), 10_000)
+
+        val start = vm.state.value.points.size
+        repeat(2) {
+            Thread.sleep(2_500)
+            rule.onNodeWithText("Slow down here").performClick()
+        }
+        Thread.sleep(2_000)
+        rule.waitForIdle()
+        rule.onNodeWithText("Pause").assertExists()
+        assertTrue(vm.state.value.points.size > start)
+
+        rule.onNodeWithText("Undo").performClick()
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitForIdle()
+        assertEquals(start, vm.state.value.points.size)
+        shot("5_undone")
+    }
+}
