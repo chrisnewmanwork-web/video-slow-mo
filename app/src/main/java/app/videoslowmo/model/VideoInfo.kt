@@ -17,6 +17,8 @@ data class VideoInfo(
     val durationSec: Double,
     val frameRate: Float,
     val bitrate: Int?,
+    /** File size in bytes, or 0 if unknown. Used to recognise the same video again. */
+    val sizeBytes: Long = 0L,
 ) {
     /** Dimensions as displayed to the user (after rotation). */
     val displayWidth: Int get() = if (rotation % 180 == 0) width else height
@@ -95,11 +97,21 @@ object VideoInfoLoader {
                 durationSec = durationSec,
                 frameRate = fps,
                 bitrate = format.intOrNull(MediaFormat.KEY_BIT_RATE)?.takeIf { it > 0 },
+                sizeBytes = fileSize(context, uri),
             )
         } finally {
             runCatching { extractor.release() }
             runCatching { retriever.release() }
         }
+    }
+
+    private fun fileSize(context: Context, uri: Uri): Long {
+        return try {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+                ?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+        } catch (_: Exception) {
+            null
+        } ?: 0L
     }
 
     private fun displayName(context: Context, uri: Uri): String {

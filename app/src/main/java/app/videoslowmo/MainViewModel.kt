@@ -13,6 +13,8 @@ import app.videoslowmo.analysis.HorseTracker
 import app.videoslowmo.analysis.TrackResult
 import app.videoslowmo.model.HorseSample
 import app.videoslowmo.model.JumpAnalyzer
+import app.videoslowmo.model.ProjectStore
+import app.videoslowmo.model.SavedProject
 import app.videoslowmo.model.Sensitivity
 import app.videoslowmo.model.SpeedCurve
 import app.videoslowmo.model.SpeedPoint
@@ -69,6 +71,10 @@ data class EditorState(
     val showTips: Boolean = false,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
+    /** Settings saved earlier for this exact video, if any. */
+    val savedProject: SavedProject? = null,
+    /** True while the "load your saved settings?" prompt is showing. */
+    val offerSaved: Boolean = false,
 ) {
     /** The speed curve for the current points. Built lazily; a new state builds a new curve. */
     val curve: SpeedCurve? by lazy {
@@ -97,6 +103,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Horse track from the last analysis, kept so changing sensitivity doesn't re-run detection. */
     private var horseSamples: List<HorseSample> = emptyList()
+    private val projects = ProjectStore(app)
+    private var projectKey: String? = null
 
     fun loadVideo(uri: Uri) {
         analysisJob?.cancel()
@@ -105,11 +113,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 loading = true, error = null, export = ExportState.Idle,
                 analysis = AnalysisState.Idle, moments = emptyList(), disabledMoments = emptySet(),
+                savedProject = null, offerSaved = false,
             )
         }
         viewModelScope.launch {
             try {
                 val info = withContext(Dispatchers.IO) { VideoInfoLoader.load(getApplication(), uri) }
+                val key = ProjectStore.keyFor(info)
+                val saved = withContext(Dispatchers.IO) { projects.load(key) }
+                projectKey = key
                 undoStack.clear()
                 redoStack.clear()
                 lastEditKey = null
@@ -121,6 +133,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         loading = false,
                         canUndo = false,
                         canRedo = false,
+                        savedProject = saved,
+                        offerSaved = saved != null,
                     )
                 }
             } catch (e: CancellationException) {
@@ -132,6 +146,76 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissError() = _state.update { it.copy(error = null) }
+
+    // ---- Per-video saved settings ---------------------------------------------------------
+
+    /** Remembers the curve, export options and jump suggestions for this particular video. */
+    fun saveProject() {
+        val s = _state.value
+        val key = projectKey ?: return
+        val ready = s.analysis as? AnalysisState.Ready
+        val project = SavedProject(
+            savedAt = System.currentTimeMillis(),
+            points = s.points,
+            smooth = s.smooth,
+            interpolation = s.interpolation.name,
+            reduceGhosting = s.reduceGhosting,
+            outputFps = s.outputFps,
+            suggestedSpeed = s.suggestedSpeed,
+            sensitivity = s.sensitivity.name,
+            moments = s.moments,
+            disabledMoments = s.disabledMoments,
+            horseSamples = if (ready != null) horseSamples else emptyList(),
+            framesAnalysed = ready?.totalFrames ?: -1,
+        )
+        _state.update { it.copy(savedProject = project, offerSaved = false) }
+        viewModelScope.launch(Dispatchers.IO) { projects.save(key, project) }
+    }
+
+    /** Puts the saved settings for this video back, as one undoable step. */
+    fun loadSavedProject() {
+        val s = _state.value
+        val video = s.video ?: return
+        val saved = s.savedProject ?: return
+        val valid = saved.points.size >= 2 &&
+            saved.points.first().t <= 0.05 &&
+            saved.points.last().t in (video.durationSec - 0.5)..(video.durationSec + 0.5)
+        if (!valid) {
+            // Stale or damaged entry: forget it rather than apply something that doesn't fit.
+            deleteSavedProject()
+            return
+        }
+        analysisJob?.cancel()
+        horseSamples = saved.horseSamples
+        val points = saved.points.map { SpeedPoint(it.t.coerceIn(0.0, video.durationSec), it.speed.coerceIn(SpeedCurve.MIN_SPEED, SpeedCurve.MAX_SPEED)) }
+        commit(points, -1)
+        _state.update {
+            it.copy(
+                smooth = saved.smooth,
+                interpolation = runCatching { InterpolationMode.valueOf(saved.interpolation) }.getOrDefault(it.interpolation),
+                reduceGhosting = saved.reduceGhosting,
+                outputFps = saved.outputFps,
+                suggestedSpeed = saved.suggestedSpeed,
+                sensitivity = runCatching { Sensitivity.valueOf(saved.sensitivity) }.getOrDefault(it.sensitivity),
+                moments = saved.moments,
+                disabledMoments = saved.disabledMoments.filter { i -> i in saved.moments.indices }.toSet(),
+                analysis = if (saved.framesAnalysed >= 0) {
+                    AnalysisState.Ready(saved.horseSamples.size, saved.framesAnalysed)
+                } else {
+                    AnalysisState.Idle
+                },
+                offerSaved = false,
+            )
+        }
+    }
+
+    fun dismissSavedOffer() = _state.update { it.copy(offerSaved = false) }
+
+    fun deleteSavedProject() {
+        val key = projectKey ?: return
+        _state.update { it.copy(savedProject = null, offerSaved = false) }
+        viewModelScope.launch(Dispatchers.IO) { projects.delete(key) }
+    }
 
     // ---- Curve editing -------------------------------------------------------------------
 

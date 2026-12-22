@@ -68,6 +68,7 @@ a camera tilt can occasionally look like one. Tune sensitivity per clip.
 ### Limitations
 
 - Suggested jumps show a picture you can tap to play and check. Missed one? Scrub to it and tap **Slow down here**. **Undo** and **Redo** cover every curve edit.
+- **Settings for this video**: tap Save settings to keep the curve, export options and jump suggestions for that video. Open it again later and the app offers to load them.
 - Your export options and auto-detect settings are remembered between launches, and a short tips dialog shows on first run (reopen it with **Tips**).
 - **Audio** is kept in exports and follows the speed curve like a tape machine: slow sections play lower in pitch, fast sections higher, and everything stays in sync. If the audio can't be processed the video is still exported without it. The preview plays audio at normal pitch.
 - The preview shows timing only; interpolation happens on export.

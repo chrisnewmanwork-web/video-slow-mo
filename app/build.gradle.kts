@@ -95,6 +95,7 @@ dependencies {
     implementation("com.google.mediapipe:tasks-vision:0.10.26")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
 
 // The EfficientDet-Lite0 detector model (Apache-2.0, ~4.5 MB) is downloaded at build time rather than
