@@ -7,7 +7,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.printToString
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -48,6 +51,20 @@ class TapToMarkTest {
         rule.waitUntilExactlyOneExists(hasText("Play"), 30_000)
     }
 
+    /** Waits for a node; on timeout the failure message includes the whole UI tree, since screenshots aren't visible in the log. */
+    private fun waitFor(text: String, timeoutMs: Long = 10_000) {
+        try {
+            rule.waitUntilExactlyOneExists(hasText(text), timeoutMs)
+        } catch (e: Throwable) {
+            throw AssertionError("'$text' not found. UI tree:\n" + rule.onRoot().printToString(60), e)
+        }
+    }
+
+    /** Clicks a button that may be further down the scrolling page. */
+    private fun click(text: String) {
+        rule.onNodeWithText(text).performScrollTo().performClick()
+    }
+
     private fun shot(name: String) {
         val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "shots")
         dir.mkdirs()
@@ -66,17 +83,17 @@ class TapToMarkTest {
     @Test
     fun tappingSlowDownWhilePlayingKeepsPlaying() {
         shot("1_loaded")
-        rule.onNodeWithText("Tap to mark").performClick()
-        rule.waitUntilExactlyOneExists(hasText("Slow down here"), 10_000)
+        click("Tap to mark")
+        waitFor("Slow down here")
 
         val pointsBefore = vm.state.value.points.size
-        rule.onNodeWithText("Play").performClick()
-        rule.waitUntilExactlyOneExists(hasText("Pause"), 10_000)
+        click("Play")
+        waitFor("Pause")
         Thread.sleep(2_500)
         val before = playheadSeconds()
         shot("2_playing")
 
-        rule.onNodeWithText("Slow down here").performClick()
+        click("Slow down here")
         shot("3_just_tapped")
 
         // Playback must still be running a moment later, and the clock must keep advancing.
@@ -95,23 +112,23 @@ class TapToMarkTest {
 
     @Test
     fun repeatedTapsKeepPlayingAndCanBeUndone() {
-        rule.onNodeWithText("Tap to mark").performClick()
-        rule.waitUntilExactlyOneExists(hasText("Slow down here"), 10_000)
-        rule.onNodeWithText("Play").performClick()
-        rule.waitUntilExactlyOneExists(hasText("Pause"), 10_000)
+        click("Tap to mark")
+        waitFor("Slow down here")
+        click("Play")
+        waitFor("Pause")
 
         val start = vm.state.value.points.size
         repeat(2) {
             Thread.sleep(2_500)
-            rule.onNodeWithText("Slow down here").performClick()
+            click("Slow down here")
         }
         Thread.sleep(2_000)
         rule.waitForIdle()
         rule.onNodeWithText("Pause").assertExists()
         assertTrue(vm.state.value.points.size > start)
 
-        rule.onNodeWithText("Undo").performClick()
-        rule.onNodeWithText("Undo").performClick()
+        click("Undo")
+        click("Undo")
         rule.waitForIdle()
         assertEquals(start, vm.state.value.points.size)
         shot("5_undone")
