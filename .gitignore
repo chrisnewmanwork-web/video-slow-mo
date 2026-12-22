@@ -14,3 +14,14 @@
 
 # Downloaded at build time by the downloadDetectorModel Gradle task
 app/src/main/assets/efficientdet_lite0.tflite
+
+# Desktop app: the detector model is downloaded at build time
+desktop/showjumping_slowmo/resources/*.tflite
+__pycache__/
+*.pyc
+.pytest_cache/
+desktop/dist/
+desktop/build/
+desktop/AppDir/
+desktop/release/
+desktop/appimagetool-*

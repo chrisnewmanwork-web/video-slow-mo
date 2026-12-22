@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Showjumping Slow-Mo
+GenericName=Video slow motion
+Comment=Slow down the jumps in showjumping videos
+Exec=showjumping-slowmo %f
+Icon=showjumping-slowmo
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;
+MimeType=video/mp4;video/quicktime;video/x-matroska;video/webm;video/x-msvideo;video/mp2t;
+StartupWMClass=showjumping-slowmo

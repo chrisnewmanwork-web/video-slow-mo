@@ -125,3 +125,9 @@ Keep the keystore file somewhere safe — you need the same key for every future
 ## Google Play
 
 Each release also attaches an Android App Bundle (`.aab`) for Play. See [docs/PLAY_STORE.md](docs/PLAY_STORE.md) for the checklist and the Data safety answers, and [PRIVACY.md](PRIVACY.md) for the privacy policy. The app targets API 36.
+
+## Desktop version (Linux Mint and KDE)
+
+A Linux desktop edition lives in [`desktop/`](desktop/README.md). It has the same features (speed curve, jump
+suggestions, Blend with Reduce ghosting, re-timed audio, saved settings per video) and is released as an AppImage and
+a tar.gz by its own GitHub Action (releases tagged `desktop-v...`).
