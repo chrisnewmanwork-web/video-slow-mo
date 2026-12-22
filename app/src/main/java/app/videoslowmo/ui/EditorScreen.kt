@@ -264,6 +264,7 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
     // Drive the preview speed from the curve: re-evaluate it as the playhead moves.
     val latestCurve by rememberUpdatedState(curve)
     LaunchedEffect(exo) {
+        var stalledMs = 0
         while (true) {
             positionSec = exo.currentPosition / 1000.0
             // While playing zoomed in, scroll the graph so the playhead stays visible.
@@ -274,6 +275,18 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
             val target = latestCurve.speedAt(positionSec).toFloat()
             if (abs(exo.playbackParameters.speed - target) > 0.01f) {
                 exo.setPlaybackParameters(PlaybackParameters(target))
+            }
+            // Watchdog: if the player is meant to be playing but has stalled (can happen when the
+            // preview speed changes abruptly), nudge it back to life.
+            if (exo.playWhenReady && exo.playbackState != Player.STATE_ENDED && !exo.isPlaying) {
+                stalledMs += 33
+                if (stalledMs > 1200) {
+                    stalledMs = 0
+                    exo.seekTo(exo.currentPosition)
+                    exo.play()
+                }
+            } else {
+                stalledMs = 0
             }
             delay(33)
         }
@@ -341,8 +354,17 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
                     Button(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            vm.markMoment(positionSec)
-                            lastMark = positionSec
+                            val wasPlaying = exo.playWhenReady
+                            val at = exo.currentPosition / 1000.0
+                            previewEnd = null
+                            vm.markMoment(at)
+                            lastMark = at
+                            // Marking edits the curve (and so the preview speed) mid-playback; make sure
+                            // playback carries on from exactly where it was.
+                            if (wasPlaying) {
+                                exo.seekTo((at * 1000).toLong())
+                                exo.play()
+                            }
                         },
                         enabled = !exporting,
                         modifier = Modifier
