@@ -72,11 +72,11 @@ class TapToMarkTest {
     }
 
     /** The "0:03 / 0:12 · Preview shows timing only…" line, as seconds elapsed. */
-    private fun playheadSeconds(): Int {
+    private fun playheadSeconds(): Double {
         val node = rule.onNode(hasText(" / ", substring = true) and hasText("Preview shows timing", substring = true))
             .fetchSemanticsNode()
         val text = node.config.getOrNull(SemanticsProperties.Text)!!.joinToString("") { it.text }
-        val (m, s) = text.substringBefore(" / ").trim().split(":").map { it.toInt() }
+        val (m, s) = text.substringBefore(" / ").trim().split(":").map { it.toDouble() }
         return m * 60 + s
     }
 
