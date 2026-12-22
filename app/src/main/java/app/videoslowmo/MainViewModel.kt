@@ -1,6 +1,7 @@
 package app.videoslowmo
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -64,6 +65,7 @@ data class EditorState(
     val loading: Boolean = false,
     val error: String? = null,
     val export: ExportState = ExportState.Idle,
+    val showTips: Boolean = false,
 ) {
     /** The speed curve for the current points. Built lazily; a new state builds a new curve. */
     val curve: SpeedCurve? by lazy {
@@ -74,7 +76,9 @@ data class EditorState(
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val _state = MutableStateFlow(EditorState())
+    private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    private val _state = MutableStateFlow(loadSettings(EditorState(showTips = !prefs.getBoolean(KEY_TIPS_SEEN, false))))
     val state: StateFlow<EditorState> = _state.asStateFlow()
 
     private val exporter = VideoExporter(app)
@@ -162,10 +166,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(points = s.points.filterIndexed { i, _ -> i != index }, selected = -1) }
     }
 
-    fun setSmooth(value: Boolean) = _state.update { it.copy(smooth = value) }
-    fun setInterpolation(mode: InterpolationMode) = _state.update { it.copy(interpolation = mode) }
-    fun setReduceGhosting(value: Boolean) = _state.update { it.copy(reduceGhosting = value) }
-    fun setOutputFps(fps: Int) = _state.update { it.copy(outputFps = fps) }
+    fun setSmooth(value: Boolean) {
+        _state.update { it.copy(smooth = value) }
+        prefs.edit().putBoolean(KEY_SMOOTH, value).apply()
+    }
+
+    fun setInterpolation(mode: InterpolationMode) {
+        _state.update { it.copy(interpolation = mode) }
+        prefs.edit().putString(KEY_INTERPOLATION, mode.name).apply()
+    }
+
+    fun setReduceGhosting(value: Boolean) {
+        _state.update { it.copy(reduceGhosting = value) }
+        prefs.edit().putBoolean(KEY_REDUCE_GHOSTING, value).apply()
+    }
+
+    fun setOutputFps(fps: Int) {
+        _state.update { it.copy(outputFps = fps) }
+        prefs.edit().putInt(KEY_FPS, fps).apply()
+    }
+
+    fun openTips() = _state.update { it.copy(showTips = true) }
+
+    fun dismissTips() {
+        _state.update { it.copy(showTips = false) }
+        prefs.edit().putBoolean(KEY_TIPS_SEEN, true).apply()
+    }
+
+    /** Restores the options the user chose last time. */
+    private fun loadSettings(base: EditorState): EditorState = base.copy(
+        smooth = prefs.getBoolean(KEY_SMOOTH, base.smooth),
+        interpolation = runCatching { InterpolationMode.valueOf(prefs.getString(KEY_INTERPOLATION, null) ?: "") }
+            .getOrDefault(base.interpolation),
+        reduceGhosting = prefs.getBoolean(KEY_REDUCE_GHOSTING, base.reduceGhosting),
+        outputFps = prefs.getInt(KEY_FPS, base.outputFps),
+        sensitivity = runCatching { Sensitivity.valueOf(prefs.getString(KEY_SENSITIVITY, null) ?: "") }
+            .getOrDefault(base.sensitivity),
+        suggestedSpeed = prefs.getFloat(KEY_SUGGESTED_SPEED, base.suggestedSpeed.toFloat()).toDouble(),
+    )
+
+    private companion object {
+        const val KEY_TIPS_SEEN = "tips_seen"
+        const val KEY_SMOOTH = "smooth"
+        const val KEY_INTERPOLATION = "interpolation"
+        const val KEY_REDUCE_GHOSTING = "reduce_ghosting"
+        const val KEY_FPS = "output_fps"
+        const val KEY_SENSITIVITY = "sensitivity"
+        const val KEY_SUGGESTED_SPEED = "suggested_speed"
+    }
 
     fun applyPreset(preset: Preset) {
         val d = _state.value.video?.durationSec ?: return
@@ -219,7 +267,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setSensitivity(value: Sensitivity) {
-        val video = _state.value.video ?: return
+        prefs.edit().putString(KEY_SENSITIVITY, value.name).apply()
+        val video = _state.value.video
+        if (video == null) {
+            _state.update { it.copy(sensitivity = value) }
+            return
+        }
         _state.update {
             it.copy(
                 sensitivity = value,
@@ -229,7 +282,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setSuggestedSpeed(speed: Double) = _state.update { it.copy(suggestedSpeed = speed) }
+    fun setSuggestedSpeed(speed: Double) {
+        _state.update { it.copy(suggestedSpeed = speed) }
+        prefs.edit().putFloat(KEY_SUGGESTED_SPEED, speed.toFloat()).apply()
+    }
 
     fun toggleMoment(index: Int) = _state.update {
         it.copy(disabledMoments = if (index in it.disabledMoments) it.disabledMoments - index else it.disabledMoments + index)

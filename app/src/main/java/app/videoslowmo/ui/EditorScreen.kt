@@ -115,10 +115,13 @@ fun EditorApp(vm: MainViewModel) {
                         )
                     }
                 }
+                TextButton(onClick = vm::openTips) { Text("Tips") }
                 if (state.video != null) {
                     TextButton(onClick = { pickVideo() }, enabled = !exporting) { Text("Change video") }
                 }
             }
+
+            if (state.showTips) TipsDialog(onDismiss = vm::dismissTips)
 
             val video = state.video
             val curve = state.curve
@@ -640,4 +643,23 @@ private fun shareVideo(context: Context, uri: Uri) {
         context.startActivity(Intent.createChooser(send, "Share video"))
     } catch (_: ActivityNotFoundException) {
     }
+}
+
+
+@Composable
+private fun TipsDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Quick tips") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("1. Pick a video, then tap \"Find jumps\" to slow the jumps down automatically.")
+                Text("2. Pinch the speed curve to zoom in. Tap the graph to add a point and drag a point to change its time and speed.")
+                Text("3. 0.5x is the slow-down speed that gives the most professional look.")
+                Text("4. Export with Blend and Reduce ghosting on, especially for video shot outdoors.")
+                Text("Your choices are remembered for next time. Reopen these tips any time with \"Tips\".")
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
+    )
 }
