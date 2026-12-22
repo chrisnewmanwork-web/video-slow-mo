@@ -5,11 +5,15 @@ package app.videoslowmo.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +59,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +80,10 @@ import app.videoslowmo.ExportState
 import app.videoslowmo.MainViewModel
 import app.videoslowmo.export.InterpolationMode
 import app.videoslowmo.model.SpeedCurve
+import app.videoslowmo.model.VideoInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -219,6 +230,19 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
         }
     }
 
+    // Set when a suggested jump is being previewed: playback pauses when it reaches this time.
+    var previewEnd by remember(exo) { mutableStateOf<Double?>(null) }
+    LaunchedEffect(exo) {
+        while (true) {
+            val end = previewEnd
+            if (end != null && exo.currentPosition / 1000.0 >= end) {
+                exo.pause()
+                previewEnd = null
+            }
+            delay(50)
+        }
+    }
+
     val exporting = state.export is ExportState.Running
 
     Column(
@@ -263,6 +287,7 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(
                     onClick = {
+                        previewEnd = null
                         if (isPlaying) {
                             exo.pause()
                         } else {
@@ -275,6 +300,7 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
                 Slider(
                     value = (positionSec / video.durationSec).toFloat().coerceIn(0f, 1f),
                     onValueChange = { f ->
+                        previewEnd = null
                         positionSec = f * video.durationSec
                         exo.seekTo((positionSec * 1000).toLong())
                     },
@@ -334,6 +360,28 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
             )
             Spacer(Modifier.height(8.dp))
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(onClick = vm::undo, enabled = state.canUndo) { Text("Undo") }
+                OutlinedButton(onClick = vm::redo, enabled = state.canRedo) { Text("Redo") }
+                Spacer(Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(4.dp))
+            OutlinedButton(
+                onClick = { vm.slowDownAt(positionSec) },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !exporting,
+            ) { Text("Slow down here (${formatSpeed(state.suggestedSpeed)}) at ${formatTime(positionSec)}") }
+            Text(
+                "Missed a jump? Scrub the video to it and tap this to add a slow-down around the current moment.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+
             val point = state.points.getOrNull(state.selected)
             if (point != null) {
                 Text(
@@ -388,6 +436,15 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
                     // Bring the moment into view on the graph if it is outside the zoomed window.
                     if (sec < window.start || sec > window.end) {
                         window = TimeWindow(sec - window.span * 0.2, window.span).clamped(video.durationSec)
+                    }
+                },
+                onPlay = { start, end ->
+                    previewEnd = end
+                    exo.seekTo((start * 1000).toLong())
+                    exo.play()
+                    positionSec = start
+                    if (start < window.start || start > window.end) {
+                        window = TimeWindow(start - window.span * 0.2, window.span).clamped(video.durationSec)
                     }
                 },
             )
@@ -468,7 +525,12 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
 }
 
 @Composable
-private fun SuggestionsSection(vm: MainViewModel, state: EditorState, onSeek: (Double) -> Unit) {
+private fun SuggestionsSection(
+    vm: MainViewModel,
+    state: EditorState,
+    onSeek: (Double) -> Unit,
+    onPlay: (Double, Double) -> Unit,
+) {
     Text("Auto slow-down for jumps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(4.dp))
     Text(
@@ -536,18 +598,25 @@ private fun SuggestionsSection(vm: MainViewModel, state: EditorState, onSeek: (D
             } else {
                 state.moments.forEachIndexed { i, moment ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        state.video?.let { video ->
+                            MomentThumb(video, (moment.start + moment.end) / 2) { onPlay(moment.start, moment.end) }
+                            Spacer(Modifier.padding(5.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Jump ${i + 1}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${formatTime(moment.start)} – ${formatTime(moment.end)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = { onSeek(moment.start) }) { Text("Go to") }
+                        }
                         Switch(checked = i !in state.disabledMoments, onCheckedChange = { vm.toggleMoment(i) })
-                        Spacer(Modifier.padding(4.dp))
-                        Text(
-                            "Jump ${i + 1}  ·  ${formatTime(moment.start)} – ${formatTime(moment.end)}",
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        TextButton(onClick = { onSeek(moment.start) }) { Text("Go to") }
                     }
                 }
                 Text(
-                    "Shaded areas on the graph show the suggested moments. Applying replaces the current speed " +
+                    "Tap a picture to play that jump and check it, then switch off any that aren't jumps. " +
+                        "Shaded areas on the graph show the suggested moments. Applying replaces the current speed " +
                         "curve; you can still adjust it afterwards.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -662,4 +731,53 @@ private fun TipsDialog(onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
     )
+}
+
+
+/** A still from the middle of a suggested jump. Tap to play the jump in the preview. */
+@Composable
+private fun MomentThumb(video: VideoInfo, timeSec: Double, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val bitmap by produceState<Bitmap?>(null, video.uri, timeSec) {
+        value = withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, video.uri)
+                val w = 320
+                val h = (w * video.displayHeight.toFloat() / video.displayWidth).roundToInt().coerceAtLeast(16)
+                retriever.getScaledFrameAtTime((timeSec * 1_000_000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST, w, h)
+            } catch (_: Exception) {
+                null
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+    }
+    val aspect = (video.displayWidth.toFloat() / video.displayHeight).coerceIn(0.5f, 2f)
+    Box(
+        modifier = Modifier
+            .size(width = (64 * aspect).dp, height = 64.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        bitmap?.let {
+            Image(
+                bitmap = it.asImageBitmap(),
+                contentDescription = "Play this jump",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Text(
+            "▶",
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color(0x99000000))
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            color = Color.White,
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
 }

@@ -3,6 +3,7 @@ package app.videoslowmo
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.videoslowmo.export.ExportOptions
@@ -66,6 +67,8 @@ data class EditorState(
     val error: String? = null,
     val export: ExportState = ExportState.Idle,
     val showTips: Boolean = false,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
 ) {
     /** The speed curve for the current points. Built lazily; a new state builds a new curve. */
     val curve: SpeedCurve? by lazy {
@@ -86,6 +89,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var exportJob: Job? = null
     private var analysisJob: Job? = null
 
+    // Undo history for the speed curve. Rapid moves of the same point (a drag) count as one step.
+    private val undoStack = ArrayDeque<List<SpeedPoint>>()
+    private val redoStack = ArrayDeque<List<SpeedPoint>>()
+    private var lastEditKey: String? = null
+    private var lastEditTime = 0L
+
     /** Horse track from the last analysis, kept so changing sensitivity doesn't re-run detection. */
     private var horseSamples: List<HorseSample> = emptyList()
 
@@ -101,12 +110,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val info = withContext(Dispatchers.IO) { VideoInfoLoader.load(getApplication(), uri) }
+                undoStack.clear()
+                redoStack.clear()
+                lastEditKey = null
                 _state.update {
                     it.copy(
                         video = info,
                         points = flat(info.durationSec, 1.0),
                         selected = -1,
                         loading = false,
+                        canUndo = false,
+                        canRedo = false,
                     )
                 }
             } catch (e: CancellationException) {
@@ -121,6 +135,67 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Curve editing -------------------------------------------------------------------
 
+    /** Applies a curve edit and records it for undo. Edits with the same [coalesceKey] in quick succession merge. */
+    private fun commit(newPoints: List<SpeedPoint>, selected: Int, coalesceKey: String? = null) {
+        val current = _state.value.points
+        val now = SystemClock.uptimeMillis()
+        val merge = coalesceKey != null && coalesceKey == lastEditKey && now - lastEditTime < 600
+        lastEditKey = coalesceKey
+        lastEditTime = now
+        if (!merge && current.isNotEmpty()) {
+            undoStack.addLast(current)
+            if (undoStack.size > 100) undoStack.removeFirst()
+            redoStack.clear()
+        }
+        _state.update {
+            it.copy(
+                points = newPoints, selected = selected,
+                canUndo = undoStack.isNotEmpty(), canRedo = redoStack.isNotEmpty(),
+            )
+        }
+    }
+
+    fun undo() {
+        if (undoStack.isEmpty()) return
+        redoStack.addLast(_state.value.points)
+        val previous = undoStack.removeLast()
+        lastEditKey = null
+        _state.update {
+            it.copy(points = previous, selected = -1, canUndo = undoStack.isNotEmpty(), canRedo = true)
+        }
+    }
+
+    fun redo() {
+        if (redoStack.isEmpty()) return
+        undoStack.addLast(_state.value.points)
+        val next = redoStack.removeLast()
+        lastEditKey = null
+        _state.update {
+            it.copy(points = next, selected = -1, canUndo = true, canRedo = redoStack.isNotEmpty())
+        }
+    }
+
+    /** Slows the video around [t] (the playhead) at the suggested speed, for jumps the detector missed. */
+    fun slowDownAt(t: Double) {
+        val s = _state.value
+        val video = s.video ?: return
+        val gap = minGap(video.durationSec)
+        val half = 0.5
+        val centre = t.coerceIn(0.0, video.durationSec)
+        val built = JumpAnalyzer.buildCurve(
+            listOf(SuggestedMoment(centre - half, centre + half, 1.0)),
+            video.durationSec, s.suggestedSpeed,
+        )
+        // Keep only the new inner points; the video's first and last points stay as they are.
+        val fresh = built.filter { it.t >= gap && it.t <= video.durationSec - gap }
+        if (fresh.isEmpty()) return
+        val lo = fresh.first().t - gap
+        val hi = fresh.last().t + gap
+        val kept = s.points.filterIndexed { i, p -> i == 0 || i == s.points.lastIndex || p.t < lo || p.t > hi }
+        val updated = (kept + fresh).sortedBy { it.t }
+        commit(updated, -1)
+    }
+
     fun addPoint(t: Double, speed: Double) {
         val s = _state.value
         val video = s.video ?: return
@@ -129,7 +204,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (s.points.any { abs(it.t - time) < gap }) return
         val updated = (s.points + SpeedPoint(time, snap(speed))).sortedBy { it.t }
         val index = updated.indexOfFirst { it.t == time }
-        _state.update { it.copy(points = updated, selected = index) }
+        commit(updated, index)
     }
 
     fun selectPoint(index: Int) = _state.update { it.copy(selected = index) }
@@ -150,7 +225,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val updated = s.points.toMutableList().also { it[index] = SpeedPoint(time, snap(speed)) }
-        _state.update { it.copy(points = updated, selected = index) }
+        if (updated == s.points) {
+            if (s.selected != index) _state.update { it.copy(selected = index) }
+            return
+        }
+        commit(updated, index, "move$index")
     }
 
     fun setSelectedSpeed(speed: Double) {
@@ -163,7 +242,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deletePoint(index: Int) {
         val s = _state.value
         if (index <= 0 || index >= s.points.lastIndex) return // endpoints stay
-        _state.update { it.copy(points = s.points.filterIndexed { i, _ -> i != index }, selected = -1) }
+        commit(s.points.filterIndexed { i, _ -> i != index }, -1)
     }
 
     fun setSmooth(value: Boolean) {
@@ -228,7 +307,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Preset.FAST_TO_SLOW -> listOf(SpeedPoint(0.0, 4.0), SpeedPoint(d, 0.25))
             Preset.SLOW_TO_FAST -> listOf(SpeedPoint(0.0, 0.25), SpeedPoint(d, 4.0))
         }
-        _state.update { it.copy(points = points, selected = -1) }
+        commit(points, -1)
     }
 
     // ---- Jump suggestions ----------------------------------------------------------------
@@ -298,7 +377,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val enabled = s.moments.filterIndexed { i, _ -> i !in s.disabledMoments }
         if (enabled.isEmpty()) return
         val points = JumpAnalyzer.buildCurve(enabled, video.durationSec, s.suggestedSpeed)
-        _state.update { it.copy(points = points, selected = -1) }
+        commit(points, -1)
     }
 
     private fun detectMoments(video: VideoInfo, sensitivity: Sensitivity): List<SuggestedMoment> =
