@@ -280,7 +280,7 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
             }
             Text(
                 "${formatTime(positionSec)} / ${formatTime(video.durationSec)}   ·   Preview shows timing only; " +
-                    "frame interpolation and no audio are applied on export.",
+                    "extra frames are generated on export, and the audio pitch follows the speed.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

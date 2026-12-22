@@ -67,7 +67,7 @@ a camera tilt can occasionally look like one. Tune sensitivity per clip.
 
 ### Limitations
 
-- The exported video has **no audio** (re-timing audio needs separate handling). The preview plays audio.
+- **Audio** is kept in exports and follows the speed curve like a tape machine: slow sections play lower in pitch, fast sections higher, and everything stays in sync. If the audio can't be processed the video is still exported without it. The preview plays audio at normal pitch.
 - The preview shows timing only; interpolation happens on export.
 - Export runs inside the app: keep it open (the screen is kept awake). Long 4K clips with Reduce ghosting on are slower.
 - The APK is built for 64-bit ARM (arm64-v8a) phones only; it won't install on x86 emulators.

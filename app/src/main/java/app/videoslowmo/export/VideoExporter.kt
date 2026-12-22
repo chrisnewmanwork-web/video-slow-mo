@@ -17,6 +17,7 @@ import android.view.Surface
 import app.videoslowmo.model.SpeedCurve
 import app.videoslowmo.model.VideoInfo
 import app.videoslowmo.model.findVideoTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -54,7 +55,8 @@ data class ExportOptions(
  * -> MediaCodec encoder (input surface) -> MediaMuxer. Each output frame k is shown at output time
  * k / fps; the curve maps that to a source time, and the two source frames around that time are
  * interpolated. When speeding up (more than ~1 source frame per output frame) the nearest source
- * frame is used instead of blending so fast sections stay sharp. The audio track is not carried.
+ * frame is used instead of blending so fast sections stay sharp. The audio is re-timed along the same
+ * curve by [AudioRetimer] (pitch follows speed) and muxed in alongside the video.
  */
 class VideoExporter(private val context: Context) {
 
@@ -111,6 +113,15 @@ class VideoExporter(private val context: Context) {
         var callbackThread: HandlerThread? = null
 
         try {
+            // Audio is optional: if it can't be processed the video is still exported.
+            val audio = try {
+                AudioRetimer(context).retime(info.uri, curve, checkCancelled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+
             extractor = MediaExtractor().also { it.setDataSource(context, info.uri, null) }
             val track = findVideoTrack(extractor)
             require(track >= 0) { "No video track found" }
@@ -158,7 +169,7 @@ class VideoExporter(private val context: Context) {
             muxer.setOrientationHint(info.rotation)
 
             val pump = DecoderPump(extractor, decoder, surfaceTexture, sync)
-            val drain = EncoderDrain(encoder, muxer)
+            val drain = EncoderDrain(encoder, muxer, audio)
 
             // ---- Main loop -----------------------------------------------------------------
             check(pump.nextFrame()) { "The video contains no decodable frames" }
@@ -313,7 +324,11 @@ class VideoExporter(private val context: Context) {
     }
 
     /** Moves encoded packets from the encoder into the muxer. */
-    private class EncoderDrain(private val encoder: MediaCodec, private val muxer: MediaMuxer) {
+    private class EncoderDrain(
+        private val encoder: MediaCodec,
+        private val muxer: MediaMuxer,
+        private val audio: AudioRetimer.Result?,
+    ) {
         private val bufferInfo = MediaCodec.BufferInfo()
         private var trackIndex = -1
         var muxerStarted = false
@@ -331,8 +346,16 @@ class VideoExporter(private val context: Context) {
                     index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         check(!muxerStarted) { "Encoder format changed twice" }
                         trackIndex = muxer.addTrack(encoder.outputFormat)
+                        val audioTrack = audio?.let { muxer.addTrack(it.format) } ?: -1
                         muxer.start()
                         muxerStarted = true
+                        if (audio != null) {
+                            val info = MediaCodec.BufferInfo()
+                            for (p in audio.packets) {
+                                info.set(0, p.data.size, p.ptsUs, p.flags)
+                                muxer.writeSampleData(audioTrack, java.nio.ByteBuffer.wrap(p.data), info)
+                            }
+                        }
                     }
                     index >= 0 -> {
                         waits = 0
