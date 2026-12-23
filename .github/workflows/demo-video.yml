@@ -41,12 +41,12 @@ jobs:
           script: |
             mkdir -p demo
             adb shell date +%s%3N > demo/record_start_ms.txt
-            (adb shell screenrecord --time-limit 179 --bit-rate 6000000 /sdcard/demo_raw.mp4 &) 
+            (adb shell screenrecord --time-limit 179 --bit-rate 6000000 /data/local/tmp/demo_raw.mp4 &) 
             sleep 3
             ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.videoslowmo.DemoWalkthroughTest -Pandroid.testInstrumentationRunnerArguments.demo=true -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --stacktrace || touch demo/test-failed
             adb shell pkill -l SIGINT screenrecord || true
             sleep 5
-            adb pull /sdcard/demo_raw.mp4 demo/raw.mp4 || true
+            adb pull /data/local/tmp/demo_raw.mp4 demo/raw.mp4 || true
             adb pull /sdcard/Android/data/app.videoslowmo/files/demo_stages.txt demo/stages.txt || true
             adb exec-out screencap -p > demo/last_screen.png || true
 
