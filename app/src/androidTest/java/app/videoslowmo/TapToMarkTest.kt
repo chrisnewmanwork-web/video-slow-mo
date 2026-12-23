@@ -49,6 +49,10 @@ class TapToMarkTest {
             vm.loadVideo(clip)
         }
         rule.waitUntilExactlyOneExists(hasText("Play"), 30_000)
+        // The app asks how to find the jumps as soon as a video opens.
+        waitFor("Decide later")
+        click("Decide later")
+        rule.waitForIdle()
     }
 
     /** Waits for a node; on timeout the failure message includes the whole UI tree, since screenshots aren't visible in the log. */
@@ -133,5 +137,15 @@ class TapToMarkTest {
         rule.waitForIdle()
         assertEquals(start, vm.state.value.points.size)
         shot("5_undone")
+    }
+
+    @Test
+    fun choosingToMarkByHandSwitchesToTapMode() {
+        // The prompt was dismissed in setup; reopen it by loading the clip again.
+        rule.runOnUiThread { vm.loadVideo(clip) }
+        waitFor("I'll mark them by hand")
+        click("I'll mark them by hand")
+        waitFor("Slow down here")
+        assertTrue(vm.state.value.tapMode)
     }
 }

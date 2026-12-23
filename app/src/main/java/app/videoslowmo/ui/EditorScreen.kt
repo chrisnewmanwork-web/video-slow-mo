@@ -150,6 +150,25 @@ fun EditorApp(vm: MainViewModel) {
             }
 
             if (state.showTips) TipsDialog(onDismiss = vm::dismissTips)
+            if (state.askMethod && !state.showTips && state.video != null) {
+                AlertDialog(
+                    onDismissRequest = vm::dismissMethodPrompt,
+                    title = { Text("How do you want to find the jumps?") },
+                    text = {
+                        Text(
+                            "Let the app look for the horse jumping and suggest slow-downs (it can take a while on " +
+                                "long clips), or watch the video and tap a button at each jump yourself.",
+                        )
+                    },
+                    confirmButton = {
+                        Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
+                            TextButton(onClick = { vm.chooseMethod(auto = true) }) { Text("Find them automatically") }
+                            TextButton(onClick = { vm.chooseMethod(auto = false) }) { Text("I'll mark them by hand") }
+                            TextButton(onClick = vm::dismissMethodPrompt) { Text("Decide later") }
+                        }
+                    },
+                )
+            }
 
             val video = state.video
             val curve = state.curve
@@ -307,7 +326,7 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
 
     val exporting = state.export is ExportState.Running
     val scroll = rememberScrollState()
-    var tapMode by remember(video.uri) { mutableStateOf(false) }
+    val tapMode = state.tapMode
     var lastMark by remember(video.uri) { mutableStateOf<Double?>(null) }
     val haptics = LocalHapticFeedback.current
     // Switching to tap mode jumps back up to the video so the user can watch and tap.
@@ -574,7 +593,7 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
                 vm = vm,
                 state = state,
                 tapMode = tapMode,
-                onTapMode = { tapMode = it },
+                onTapMode = vm::setTapMode,
                 onSeek = { sec ->
                     positionSec = sec
                     exo.seekTo((sec * 1000).toLong())

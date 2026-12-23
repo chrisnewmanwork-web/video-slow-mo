@@ -77,6 +77,10 @@ data class EditorState(
     val savedProject: SavedProject? = null,
     /** True while the "load your saved settings?" prompt is showing. */
     val offerSaved: Boolean = false,
+    /** Ask how the jumps should be found (right after a video opens, unless saved settings are on offer). */
+    val askMethod: Boolean = false,
+    /** True while the slow-down card is in Tap to mark mode (false = Auto detect). */
+    val tapMode: Boolean = false,
 ) {
     /** The speed curve for the current points. Built lazily; a new state builds a new curve. */
     val curve: SpeedCurve? by lazy {
@@ -137,6 +141,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         canRedo = false,
                         savedProject = saved,
                         offerSaved = saved != null,
+                        askMethod = saved == null,
+                        tapMode = false,
                     )
                 }
             } catch (e: CancellationException) {
@@ -211,7 +217,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun dismissSavedOffer() = _state.update { it.copy(offerSaved = false) }
+    // The saved-settings offer is answered first; after that (or if it is declined) we ask how to find jumps.
+    fun dismissSavedOffer() = _state.update { it.copy(offerSaved = false, askMethod = true) }
+
+    fun dismissMethodPrompt() = _state.update { it.copy(askMethod = false) }
+
+    fun setTapMode(on: Boolean) = _state.update { it.copy(tapMode = on) }
+
+    /** The user's answer to "how do you want to find the jumps?". */
+    fun chooseMethod(auto: Boolean) {
+        _state.update { it.copy(askMethod = false, tapMode = !auto) }
+        if (auto) analyseJumps()
+    }
 
     fun deleteSavedProject() {
         val key = projectKey ?: return
