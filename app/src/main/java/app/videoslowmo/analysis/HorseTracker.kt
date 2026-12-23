@@ -1,6 +1,7 @@
 package app.videoslowmo.analysis
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import app.videoslowmo.model.HorseSample
 import app.videoslowmo.model.VideoInfo
@@ -58,9 +59,15 @@ class HorseTracker(private val context: Context) {
                 for (i in 0..last) {
                     ensureActive()
                     val t = i * step
-                    val frame = retriever.getScaledFrameAtTime(
+                    val raw = retriever.getScaledFrameAtTime(
                         (t * 1_000_000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST, w, h,
                     )
+                    // MediaPipe only accepts ARGB_8888; some devices/decoders return another config.
+                    val frame = if (raw != null && raw.config != Bitmap.Config.ARGB_8888) {
+                        raw.copy(Bitmap.Config.ARGB_8888, false).also { raw.recycle() }
+                    } else {
+                        raw
+                    }
                     if (frame != null) {
                         try {
                             analysed++

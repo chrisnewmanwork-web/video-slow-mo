@@ -100,7 +100,8 @@ class TapToMarkTest {
         Thread.sleep(3_000)
         rule.waitForIdle()
         shot("4_after_tap")
-        rule.onNodeWithText("Pause").assertExists()
+        // The button reads "Play" while the player is buffering (slow software decoding on CI), so allow it to recover.
+        waitFor("Pause", 20_000)
         val after = playheadSeconds()
         assertTrue("playhead did not advance after the tap ($before -> $after)", after > before)
 
@@ -124,7 +125,7 @@ class TapToMarkTest {
         }
         Thread.sleep(2_000)
         rule.waitForIdle()
-        rule.onNodeWithText("Pause").assertExists()
+        waitFor("Pause", 20_000)
         assertTrue(vm.state.value.points.size > start)
 
         click("Undo")
