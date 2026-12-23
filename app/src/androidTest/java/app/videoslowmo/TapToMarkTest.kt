@@ -50,10 +50,10 @@ class TapToMarkTest {
         }
         rule.waitUntilExactlyOneExists(hasText("Play"), 30_000)
         // First-run tips show on a fresh install; dismiss them so the next prompt can appear.
-        if (rule.onAllNodes(hasText("Got it")).fetchSemanticsNodes().isNotEmpty()) click("Got it")
+        if (rule.onAllNodes(hasText("Got it")).fetchSemanticsNodes().isNotEmpty()) click("Got it", scroll = false)
         // The app asks how to find the jumps as soon as a video opens.
         waitFor("Decide later")
-        click("Decide later")
+        click("Decide later", scroll = false)
         rule.waitForIdle()
     }
 
@@ -67,8 +67,9 @@ class TapToMarkTest {
     }
 
     /** Clicks a button that may be further down the scrolling page. */
-    private fun click(text: String) {
-        rule.onNodeWithText(text).performScrollTo().performClick()
+    private fun click(text: String, scroll: Boolean = true) {
+        val node = rule.onNodeWithText(text)
+        if (scroll) node.performScrollTo().performClick() else node.performClick()
     }
 
     private fun shot(name: String) {
@@ -146,7 +147,7 @@ class TapToMarkTest {
         // The prompt was dismissed in setup; reopen it by loading the clip again.
         rule.runOnUiThread { vm.loadVideo(clip) }
         waitFor("I'll mark them by hand")
-        click("I'll mark them by hand")
+        click("I'll mark them by hand", scroll = false)
         waitFor("Slow down here")
         assertTrue(vm.state.value.tapMode)
     }
