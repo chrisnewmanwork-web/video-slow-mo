@@ -56,8 +56,8 @@ class DemoWalkthroughTest {
         Thread.sleep(3_500)
 
         // Load the clip (the system photo picker can't be scripted).
-        val out = File(instr.targetContext.cacheDir, "short_clip.mp4")
-        instr.context.assets.open("short_clip.mp4").use { i -> out.outputStream().use { i.copyTo(it) } }
+        val out = File(instr.targetContext.cacheDir, "demo_clip.mp4")
+        instr.context.assets.open("demo_clip.mp4").use { i -> out.outputStream().use { i.copyTo(it) } }
         rule.runOnUiThread {
             ViewModelProvider(rule.activity)[MainViewModel::class.java].loadVideo(Uri.fromFile(out))
         }
@@ -84,8 +84,6 @@ class DemoWalkthroughTest {
         stage("options")
         Thread.sleep(4_000)
 
-        click("30") // output frame rate: keeps the demo export quick on the CI emulator
-        Thread.sleep(1_000)
         click("Export video")
         stage("export")
         // The slow CI emulator may not finish inside the recording limit; carry on either way.

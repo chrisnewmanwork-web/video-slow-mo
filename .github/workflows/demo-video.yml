@@ -41,6 +41,7 @@ jobs:
           script: |
             mkdir -p demo
             ./gradlew installDebug installDebugAndroidTest --stacktrace
+            adb shell settings put global hide_error_dialogs 1
             adb shell date +%s%3N > demo/record_start_ms.txt
             (adb shell screenrecord --time-limit 179 --bit-rate 6000000 /data/local/tmp/demo_raw.mp4 &)
             sleep 2
