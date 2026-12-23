@@ -34,7 +34,9 @@ If you later add anything that goes online (analytics, crash reporting, ads, clo
 - **Target audience:** 13+ (or 18+ if you prefer); not designed for children.
 - **Content rating questionnaire:** no violence, sexual content, gambling, user-generated content sharing or location sharing. The app edits the user's own videos locally.
 - **Government app / financial features / health features / news app:** No.
-- **Permissions:** the app declares none. Videos are chosen with the Android photo picker, so the Photos and videos permission declaration is not needed.
+- **Permissions:** the app declares no internet or storage permissions. Videos are chosen with the Android photo picker, so the Photos and videos permission declaration is not needed. It does declare the foreground-service permissions and `POST_NOTIFICATIONS` (see below).
+- **Foreground service declaration (Policy > App content):** Play asks you to declare each foreground service type. Declare **Media processing** (used while exporting a video) and **Data sync** (used as the fallback on Android 14 and while detecting jumps). Describe the use as: "Exporting or analysing the user's own video on the device; the service shows a progress notification with a Cancel button so the work continues when the screen locks." Play may ask for a short screen recording showing the notification; the Demo video workflow or a phone recording of an export works.
+- **Notifications:** the app only posts its own progress and "finished" notifications and asks for permission once, after the first video is chosen. The app works if it is refused.
 - **Advertising ID:** not used.
 
 ## Store listing (suggested)
@@ -50,3 +52,8 @@ If you later add anything that goes online (analytics, crash reporting, ads, clo
 
 - Personal developer accounts need a **closed test with at least 12 testers for 14 continuous days** before applying for production access, and device verification through the Play Console mobile app.
 - Do a final check on a real phone, including a 16 KB page-size device or emulator if you can: Play requires apps targeting Android 15 and above to support 16 KB memory pages. This build uses a MediaPipe version that is meant to support it, but it has not been tested on one.
+
+
+## Support contact and About line
+
+The app's About line links to the privacy policy and to the GitHub issues page for support. Play also requires a **contact email** on the store listing (Store settings > Store listing contact details). Use an address you are happy to show publicly.
