@@ -1,0 +1,76 @@
+name: Demo video
+
+# Records a captioned walkthrough of the app on an emulator and attaches it to the "demo-video" release.
+# Run it from Actions > Demo video > Run workflow.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Record the walkthrough on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            mkdir -p demo
+            adb shell date +%s%3N > demo/record_start_ms.txt
+            (adb shell screenrecord --time-limit 179 --bit-rate 6000000 /sdcard/demo_raw.mp4 &) 
+            sleep 3
+            ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.videoslowmo.DemoWalkthroughTest -Pandroid.testInstrumentationRunnerArguments.demo=true -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --stacktrace || touch demo/test-failed
+            adb shell pkill -l SIGINT screenrecord || true
+            sleep 5
+            adb pull /sdcard/demo_raw.mp4 demo/raw.mp4 || true
+            adb pull /sdcard/Android/data/app.videoslowmo/files/demo_stages.txt demo/stages.txt || true
+            adb exec-out screencap -p > demo/last_screen.png || true
+
+      - name: Add captions
+        if: always()
+        run: |
+          ls -la demo || true
+          test -f demo/raw.mp4 && python3 .github/scripts/caption_demo.py demo/raw.mp4 demo/stages.txt demo/record_start_ms.txt demo/ShowjumpingSlowMo-demo.mp4
+          ls -la demo || true
+
+      - name: Publish to the demo-video release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f demo/ShowjumpingSlowMo-demo.mp4 || { echo "no video produced"; exit 1; }
+          gh release view demo-video >/dev/null 2>&1 || gh release create demo-video \
+            --title "Demo video" --notes "Screen recording of the app, produced by the Demo video workflow." \
+            --latest=false
+          gh release upload demo-video demo/ShowjumpingSlowMo-demo.mp4 --clobber
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-video
+          path: demo/**
+          if-no-files-found: warn
