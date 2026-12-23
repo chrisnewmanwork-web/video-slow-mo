@@ -59,7 +59,7 @@ for i, (n, c) in enumerate(present):
     dt.append(
         "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
         f"text='{text}':fontsize=30:fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=14:"
-        f"x=(w-text_w)/2:y=h-170:enable='between(t,{a:.2f},{b:.2f})'"
+        f"x=(w-text_w)/2:y=110:enable='between(t,{a:.2f},{b:.2f})'"
     )
 
 parts = []
