@@ -48,7 +48,7 @@ jobs:
           script: |
             ./gradlew connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --stacktrace || touch tests-failed
             mkdir -p screenshots
-            adb pull /sdcard/Android/data/app.videoslowmo/files/shots/. screenshots/ || true
+            adb pull /sdcard/Android/data/com.tithebarnsoftware.sjslomo/files/shots/. screenshots/ || true
             adb logcat -d -t 3000 > screenshots/logcat.txt || true
             test ! -f tests-failed
 

@@ -16,7 +16,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.videoslowmo"
+        applicationId = "com.tithebarnsoftware.sjslomo"
         minSdk = 29
         targetSdk = 36
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
