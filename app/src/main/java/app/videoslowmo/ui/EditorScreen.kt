@@ -437,10 +437,10 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
             )
         }
 
-        // ---- Settings saved for this video -----------------------------------------------------------
-        Card {
-            val saved = state.savedProject
-            if (state.offerSaved && saved != null) {
+        // ---- Offer to reload settings saved for this video (stays at the top so it is seen) -----------
+        val saved = state.savedProject
+        if (state.offerSaved && saved != null) {
+            Card {
                 Text("Saved settings found", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -452,27 +452,6 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = vm::loadSavedProject, enabled = !exporting) { Text("Load saved settings") }
                     OutlinedButton(onClick = vm::dismissSavedOffer) { Text("Not now") }
-                }
-            } else {
-                Text("Settings for this video", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (saved != null) {
-                        "Last saved ${formatSavedDate(saved.savedAt)}. Saving again replaces it."
-                    } else {
-                        "Save your speed curve, export options and jump suggestions so you can reload them " +
-                            "next time you open this video."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = vm::saveProject) { Text(if (saved != null) "Save again" else "Save settings") }
-                    if (saved != null) {
-                        OutlinedButton(onClick = vm::loadSavedProject, enabled = !exporting) { Text("Load saved") }
-                        TextButton(onClick = vm::deleteSavedProject) { Text("Forget") }
-                    }
                 }
             }
         }
@@ -683,6 +662,30 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
             Spacer(Modifier.height(12.dp))
 
             ExportSection(vm, state.export, context)
+        }
+
+        // ---- Settings for this video (bottom of the screen, after export) ------------------------------
+        Card {
+            Text("Settings for this video", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (saved != null) {
+                    "Last saved ${formatSavedDate(saved.savedAt)}. Saving again replaces it."
+                } else {
+                    "Save your speed curve, export options and jump suggestions so you can reload them " +
+                        "next time you open this video."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = vm::saveProject) { Text(if (saved != null) "Save again" else "Save settings") }
+                if (saved != null) {
+                    OutlinedButton(onClick = vm::loadSavedProject, enabled = !exporting) { Text("Load saved") }
+                    TextButton(onClick = vm::deleteSavedProject) { Text("Forget") }
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AboutLine() }
