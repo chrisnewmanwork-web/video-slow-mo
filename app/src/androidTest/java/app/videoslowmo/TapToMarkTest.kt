@@ -7,7 +7,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.printToString
@@ -49,6 +49,8 @@ class TapToMarkTest {
             vm.loadVideo(clip)
         }
         rule.waitUntilExactlyOneExists(hasText("Play"), 30_000)
+        // First-run tips show on a fresh install; dismiss them so the next prompt can appear.
+        if (rule.onAllNodes(hasText("Got it")).fetchSemanticsNodes().isNotEmpty()) click("Got it")
         // The app asks how to find the jumps as soon as a video opens.
         waitFor("Decide later")
         click("Decide later")
@@ -60,7 +62,7 @@ class TapToMarkTest {
         try {
             rule.waitUntilExactlyOneExists(hasText(text), timeoutMs)
         } catch (e: Throwable) {
-            throw AssertionError("'$text' not found. UI tree:\n" + rule.onRoot().printToString(60), e)
+            throw AssertionError("'$text' not found. UI tree:\n" + rule.onAllNodes(isRoot()).fetchSemanticsNodes().size.toString() + " roots; " + rule.onAllNodes(isRoot())[0].printToString(60), e)
         }
     }
 

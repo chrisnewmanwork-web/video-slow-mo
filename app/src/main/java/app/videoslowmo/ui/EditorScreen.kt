@@ -929,7 +929,7 @@ private fun TipsDialog(onDismiss: () -> Unit) {
         title = { Text("Quick tips") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("1. Pick a video, then tap \"Find jumps\" to slow the jumps down automatically.")
+                Text("1. Pick a video, then choose whether the app finds the jumps automatically or you mark them by hand with \"Tap to mark\".")
                 Text("2. Pinch the speed curve to zoom in. Tap the graph to add a point and drag a point to change its time and speed.")
                 Text("3. 0.5x is the slow-down speed that gives the most professional look.")
                 Text("4. Export with Blend and Reduce ghosting on, especially for video shot outdoors.")
