@@ -6,7 +6,9 @@ import subprocess, sys
 raw, stages_path, start_path, out = sys.argv[1:5]
 start = int(open(start_path).read().strip())
 stages = [l.split() for l in open(stages_path).read().splitlines() if l.strip()]
-t = {name: (int(ms) - start) / 1000.0 for name, ms in stages}
+# Captions lead the logged time slightly: the test only logs a stage after the UI has settled.
+LEAD = 1.0
+t = {name: (int(ms) - start) / 1000.0 - LEAD for name, ms in stages}
 
 first = max(min(t.values()) - 1.0, 0)
 end = t.get("end", None)

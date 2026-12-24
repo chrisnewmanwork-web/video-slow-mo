@@ -42,9 +42,10 @@ jobs:
             mkdir -p demo
             ./gradlew installDebug installDebugAndroidTest --stacktrace
             adb shell settings put global hide_error_dialogs 1
-            adb shell date +%s%3N > demo/record_start_ms.txt
-            (adb shell screenrecord --time-limit 179 --bit-rate 6000000 /data/local/tmp/demo_raw.mp4 &)
-            sleep 2
+            # Take the clock reading and start the recorder in the same shell so the offset is tiny.
+            (adb shell 'date +%s%3N > /data/local/tmp/rec_start.txt; exec screenrecord --time-limit 179 --bit-rate 6000000 /data/local/tmp/demo_raw.mp4' &)
+            sleep 3
+            adb pull /data/local/tmp/rec_start.txt demo/record_start_ms.txt
             adb shell am instrument -w -e class app.videoslowmo.DemoWalkthroughTest -e demo true com.tithebarnsoftware.sjslomo.test/androidx.test.runner.AndroidJUnitRunner | tee demo/instrument.txt
             adb shell pkill -l SIGINT screenrecord || true
             sleep 5

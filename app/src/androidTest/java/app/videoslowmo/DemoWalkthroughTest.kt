@@ -69,9 +69,9 @@ class DemoWalkthroughTest {
         rule.waitUntilExactlyOneExists(hasText("Start marking"), 20_000)
         stage("settings")
         Thread.sleep(4_500)
+        stage("tap")
         click("Start marking")
         rule.waitUntilExactlyOneExists(hasText("Slow down here"), 20_000)
-        stage("tap")
         Thread.sleep(1_500)
         click("Play")
         Thread.sleep(1_800)
@@ -80,12 +80,12 @@ class DemoWalkthroughTest {
         if (has("Pause")) click("Pause") // may read "Play" while buffering on the slow CI emulator
         Thread.sleep(1_000)
 
-        rule.onNodeWithText("Speed curve").performScrollTo()
         stage("curve")
+        rule.onNodeWithText("Speed curve").performScrollTo()
         Thread.sleep(5_000)
 
-        rule.onNodeWithText("Export video").performScrollTo()
         stage("options")
+        rule.onNodeWithText("Export video").performScrollTo()
         Thread.sleep(4_000)
 
         click("Export video")
@@ -102,8 +102,8 @@ class DemoWalkthroughTest {
             Thread.sleep(4_000)
         }
 
-        rule.onNodeWithText("Settings for this video").performScrollTo()
         stage("save")
+        rule.onNodeWithText("Settings for this video").performScrollTo()
         Thread.sleep(4_000)
         stage("end")
     }
