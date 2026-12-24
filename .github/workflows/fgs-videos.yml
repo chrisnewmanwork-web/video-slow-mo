@@ -1,0 +1,87 @@
+name: Foreground service videos
+
+# Records two short videos for the Play Console foreground-service declaration (export = media processing,
+# find jumps = data sync) and attaches them to the "demo-video" release.
+# Run it from Actions > Foreground service videos > Run workflow.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Record the walkthrough on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            mkdir -p demo
+            ./gradlew installDebug installDebugAndroidTest --stacktrace
+            adb shell settings put global hide_error_dialogs 1
+            adb shell pm grant com.tithebarnsoftware.sjslomo android.permission.POST_NOTIFICATIONS
+            for mode in export detect; do
+              adb shell am force-stop com.tithebarnsoftware.sjslomo
+              adb shell rm -f /data/local/tmp/fgs_raw.mp4
+              (adb shell 'date +%s%3N > /data/local/tmp/rec_start.txt; exec screenrecord --time-limit 179 --bit-rate 6000000 /data/local/tmp/fgs_raw.mp4' &)
+              sleep 3
+              adb pull /data/local/tmp/rec_start.txt demo/start_$mode.txt
+              adb shell am instrument -w -e class app.videoslowmo.ForegroundServiceDemoTest -e fgs $mode com.tithebarnsoftware.sjslomo.test/androidx.test.runner.AndroidJUnitRunner | tee demo/instrument_$mode.txt
+              adb shell pkill -l SIGINT screenrecord || true
+              sleep 5
+              adb pull /data/local/tmp/fgs_raw.mp4 demo/raw_$mode.mp4 || true
+              adb pull /sdcard/Android/data/com.tithebarnsoftware.sjslomo/files/fgs_stages_$mode.txt demo/stages_$mode.txt || true
+            done
+
+      - name: Add captions
+        if: always()
+        run: |
+          (which ffmpeg && fc-list | grep -qi dejavu) || (sudo timeout 300 apt-get -o DPkg::Lock::Timeout=120 update -qq && sudo timeout 600 apt-get -o DPkg::Lock::Timeout=120 install -y -qq ffmpeg fonts-dejavu-core)
+          ls -la demo || true
+          for mode in export detect; do
+            test -f demo/raw_$mode.mp4 && python3 .github/scripts/fgs_caption.py $mode demo/raw_$mode.mp4 demo/stages_$mode.txt demo/start_$mode.txt demo/fgs-$mode.mp4 || true
+          done
+          mv demo/fgs-export.mp4 demo/ShowjumpingSlowMo-foreground-media-processing.mp4 || true
+          mv demo/fgs-detect.mp4 demo/ShowjumpingSlowMo-foreground-data-sync.mp4 || true
+          ls -la demo || true
+
+      - name: Publish to the demo-video release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view demo-video >/dev/null 2>&1 || gh release create demo-video \
+            --title "Demo video" --notes "Screen recordings of the app, produced by the demo workflows." --latest=false
+          for f in demo/ShowjumpingSlowMo-foreground-*.mp4; do test -f "$f" && gh release upload demo-video "$f" --clobber; done
+          ls demo/ShowjumpingSlowMo-foreground-*.mp4
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-video
+          path: demo/**
+          if-no-files-found: warn
