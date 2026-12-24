@@ -148,7 +148,10 @@ class TapToMarkTest {
         rule.runOnUiThread { vm.loadVideo(clip) }
         waitFor("I'll mark them by hand")
         click("I'll mark them by hand", scroll = false)
-        waitFor("Slow down here")
+        // The slow-down settings come into view first, with a button to carry on to the video.
+        waitFor("Start marking")
         assertTrue(vm.state.value.tapMode)
+        click("Start marking")
+        waitFor("Slow down here")
     }
 }

@@ -52,6 +52,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -329,8 +334,11 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
     val tapMode = state.tapMode
     var lastMark by remember(video.uri) { mutableStateOf<Double?>(null) }
     val haptics = LocalHapticFeedback.current
-    // Switching to tap mode jumps back up to the video so the user can watch and tap.
-    LaunchedEffect(tapMode) { if (tapMode) scroll.animateScrollTo(0) }
+    // Switching to tap mode brings the "Slow down the jumps" card into view so the speed and length can be
+    // chosen first; its Start marking button then scrolls back up to the video.
+    var suggestTop by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(tapMode) { if (tapMode) scroll.animateScrollTo((suggestTop - 24).coerceAtLeast(0)) }
 
     Column(
         modifier = Modifier
@@ -567,12 +575,14 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
         }
 
         // ---- Auto-suggest slow-down moments -------------------------------------------------------
+        Box(Modifier.onGloballyPositioned { suggestTop = it.positionInParent().y.toInt() }) {
         Card {
             SuggestionsSection(
                 vm = vm,
                 state = state,
                 tapMode = tapMode,
                 onTapMode = vm::setTapMode,
+                onStartMarking = { scope.launch { scroll.animateScrollTo(0) } },
                 onSeek = { sec ->
                     positionSec = sec
                     exo.seekTo((sec * 1000).toLong())
@@ -591,6 +601,7 @@ private fun EditorContent(vm: MainViewModel, state: EditorState, curve: SpeedCur
                     }
                 },
             )
+        }
         }
 
         // ---- Export options ------------------------------------------------------------------
@@ -699,6 +710,7 @@ private fun SuggestionsSection(
     state: EditorState,
     tapMode: Boolean,
     onTapMode: (Boolean) -> Unit,
+    onStartMarking: () -> Unit,
     onSeek: (Double) -> Unit,
     onPlay: (Double, Double) -> Unit,
 ) {
@@ -739,6 +751,8 @@ private fun SuggestionsSection(
             selected = state.markLength,
             onSelect = vm::setMarkLength,
         )
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onStartMarking, modifier = Modifier.fillMaxWidth()) { Text("Start marking") }
         return
     }
 

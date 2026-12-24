@@ -66,6 +66,10 @@ class DemoWalkthroughTest {
         Thread.sleep(4_500)
         click("I'll mark them by hand", scroll = false)
 
+        rule.waitUntilExactlyOneExists(hasText("Start marking"), 20_000)
+        stage("settings")
+        Thread.sleep(4_500)
+        click("Start marking")
         rule.waitUntilExactlyOneExists(hasText("Slow down here"), 20_000)
         stage("tap")
         Thread.sleep(1_500)

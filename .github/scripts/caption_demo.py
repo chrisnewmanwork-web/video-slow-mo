@@ -42,11 +42,12 @@ CAPTIONS = [
     ("tips", "Quick tips appear the first time you open the app"),
     ("start", "1. Choose a video from your phone"),
     ("prompt", "2. Choose: find the jumps automatically, or mark them by hand"),
-    ("tap", "3. Play the video and tap Slow down here at each jump"),
-    ("curve", "4. Each tap adds a slow-down to the speed curve"),
-    ("options", "5. Pick Blend and Reduce ghosting for smooth slow motion"),
-    ("export", "6. Export - it keeps running even if the screen turns off"),
-    ("done", "7. Your slow-motion video is saved to Movies/SlowMo"),
+    ("settings", "3. Choose the slow-down speed and length first"),
+    ("tap", "4. Play the video and tap Slow down here at each jump"),
+    ("curve", "5. Each tap adds a slow-down to the speed curve"),
+    ("options", "6. Pick Blend and Reduce ghosting for smooth slow motion"),
+    ("export", "7. Export - it keeps running even if the screen turns off"),
+    ("done", "8. Your slow-motion video is saved to Movies/SlowMo"),
     ("save", "Save settings for this video to reload next time"),
 ]
 present = [(n, c) for n, c in CAPTIONS if n in t]
