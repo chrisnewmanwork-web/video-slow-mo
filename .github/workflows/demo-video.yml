@@ -57,7 +57,7 @@ jobs:
       - name: Add captions
         if: always()
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          (which ffmpeg && fc-list | grep -qi dejavu) || (sudo timeout 300 apt-get -o DPkg::Lock::Timeout=120 update -qq && sudo timeout 600 apt-get -o DPkg::Lock::Timeout=120 install -y -qq ffmpeg fonts-dejavu-core)
           ls -la demo || true
           test -f demo/raw.mp4 && python3 .github/scripts/caption_demo.py demo/raw.mp4 demo/stages.txt demo/record_start_ms.txt demo/ShowjumpingSlowMo-demo.mp4
           ls -la demo || true

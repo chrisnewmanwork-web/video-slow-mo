@@ -98,4 +98,4 @@ fc = (";".join(parts) + ";" + "".join(labels) + f"concat=n={len(segs)}:v=1:a=0[c
 cmd = ["ffmpeg", "-y", "-i", raw, "-filter_complex", fc, "-map", "[outv]",
        "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out]
 print(" ".join(cmd))
-subprocess.run(cmd, check=True)
+subprocess.run(cmd, check=True, timeout=900)
