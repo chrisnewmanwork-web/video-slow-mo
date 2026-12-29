@@ -38,6 +38,11 @@ class LayoutTest {
 
     private fun has(text: String) = rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 
+    /** For dialogs and the fixed header, which don't scroll. */
+    private fun shown(text: String) {
+        rule.onNodeWithText(text).assertIsDisplayed()
+    }
+
     private fun visible(text: String) {
         rule.onNodeWithText(text).performScrollTo().assertIsDisplayed()
     }
@@ -56,15 +61,15 @@ class LayoutTest {
         }
         rule.waitUntilExactlyOneExists(hasText("Decide later"), 30_000)
         shot("2_method_prompt")
-        visible("Find them automatically")
-        visible("I'll mark them by hand")
-        visible("Decide later")
+        shown("Find them automatically")
+        shown("I'll mark them by hand")
+        shown("Decide later")
         rule.onNodeWithText("Decide later").performClick()
         rule.waitForIdle()
 
         shot("3_top")
-        visible("Tips")
-        visible("Change video")
+        shown("Tips")
+        shown("Change video")
         visible("Slow down the jumps")
         shot("4_slow_down_card")
         visible("Find jumps")
